@@ -6,13 +6,17 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "oxlint .",
     "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check"
+    "fmt:check": "oxfmt --check",
+    "knip": "knip",
+    "unbarrelify": "unbarrelify --check"
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "0.3.0",
+    "knip": "6.56.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
-    "tsrs": "7.1.0-rc.3"
+    "tsrs": "7.1.0-rc.3",
+    "unbarrelify": "1.2.0"
   },
   "engines": {
     "node": "26.x"
