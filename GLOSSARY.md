@@ -25,21 +25,39 @@ A label on a **work**, taken as an estimated match to a genre on its IMDb page.
 _Avoid_: keyword
 
 **Queue**:
-Pages waiting for **processing**. They stay until **processing** runs.
+Pages waiting for **processing** or **resolution**. They stay until that step runs.
 _Avoid_: watch list, inbox
 
 **Enqueue**:
 Placing a page on the **queue**. It does not put the **Title** on the **watch list**, and the user does not wait for that.
-_Avoid_: capture, processing
+_Avoid_: capture, processing, resolution
 
 **Processing**:
 Turning a queued page into a **watch list** entry: the duplicate check, gathering its data, creating the entry, and recording the action.
 _Avoid_: enqueue, capture
 
 **Duplicate**:
-A queued page whose **IMDb id** is already on the **watch list**.
+A queued page whose identity is already recorded. For a **work**, that identity is the **IMDb id** on the **watch list**. For a vocabulary URL, that identity is the **headword** on a waiting **digest item**, or on an Anki card when that **digest item** is accepted.
 _Avoid_: repeat, copy, same title
 
 **Note correction**:
 A record that the note on a **work** was wrong and has been replaced, kept for review.
 _Avoid_: edit, diff
+
+### Vocabulary
+
+**Headword**:
+The word or phrase looked up in a vocabulary query.
+_Avoid_: word, term, title
+
+**Digest item**:
+A vocabulary lookup held for review. Accepting it is what adds the card to Anki.
+_Avoid_: card, note, queue item
+
+**Gloss**:
+The definition text for a **headword**. The Anki card shows it on the front, and the **headword** on the back.
+_Avoid_: meaning, definition
+
+**Resolution**:
+Turning a queued vocabulary URL into a **digest item**: the duplicate check, gathering its **gloss**, creating the item, and recording the action.
+_Avoid_: processing, capture
