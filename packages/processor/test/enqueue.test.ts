@@ -50,6 +50,7 @@ it("accepts an IMDb title URL with the shared secret and shows it still waiting 
   const html = await log.text();
 
   expect(log.status).toBe(200);
+  expect(html).toContain("<title>Queue</title>");
   expect(html).toContain("Still waiting");
   expect(html).toContain(shawshank);
 });
@@ -147,7 +148,17 @@ it("accepts a title URL on an imdb.com subdomain and keeps the page URL", async 
   expect(await (await readLog(app)).text()).toContain(page);
 });
 
-it("leaves two queue items when the same title is enqueued twice", async () => {
+it("escapes a queued URL on the queue page", async () => {
+  const app = processor();
+  const page = "https://www.imdb.com/title/tt0111161/?a=1&b=<2>";
+
+  const response = await postEnqueue(app, { url: page, secret } satisfies EnqueueRequest);
+
+  expect(response.status).toBe(200);
+  expect(await (await readLog(app)).text()).toContain("a=1&amp;b=&lt;2&gt;");
+});
+
+it("leaves two queue items when the same work is enqueued twice", async () => {
   const app = processor();
   const request = { url: shawshank, secret } satisfies EnqueueRequest;
 

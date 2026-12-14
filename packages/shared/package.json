@@ -1,6 +1,5 @@
 {
   "name": "@personal-helper/shared",
-  "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -13,6 +12,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "catalog:"
   }
 }
