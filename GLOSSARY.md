@@ -9,8 +9,8 @@ The recorded **Works**. A **Work** on it is already kept.
 _Avoid_: watchlist, queue, backlog
 
 **Work**:
-A movie or a series. A single episode is not a **work**.
-_Avoid_: episode, show
+A movie or a series. A mini-series is a series. A television movie is a movie. A single episode is not a **work**, and a one-off special is not a **work**.
+_Avoid_: episode, show, special
 
 **IMDb id**:
 The identity of one **work**. The same id is the same **work**.
@@ -43,6 +43,14 @@ _Avoid_: repeat, copy, same title
 **Note correction**:
 A record that the note on a **work** was wrong and has been replaced, kept for review.
 _Avoid_: edit, diff
+
+**Review page**:
+The page where a **note correction** is kept for the user to look at.
+_Avoid_: audit log, digest
+
+**Audit log**:
+The record of what **processing** or **resolution** did with a queued page: created a **watch list** entry, created a **digest item**, skipped a **duplicate**, or made a **note correction**.
+_Avoid_: history, activity
 
 ### Vocabulary
 
