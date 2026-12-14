@@ -6,7 +6,7 @@ const secret = "shared-secret";
 const shawshank = "https://www.imdb.com/title/tt0111161/";
 
 function memoryQueue() {
-  const urls: string[] = [];
+  const urls: Array<string> = [];
   return {
     async add(url: string) {
       urls.push(url);

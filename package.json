@@ -1,11 +1,21 @@
 {
   "private": true,
-  "packageManager": "pnpm@12.29.0",
+  "type": "module",
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "oxlint .",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "0.3.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "tsrs": "7.1.0-rc.3"
+  },
   "engines": {
     "node": "26.x"
   },
-  "scripts": {
-    "test": "pnpm -r --if-present test",
-    "typecheck": "pnpm -r --if-present typecheck"
-  }
+  "packageManager": "pnpm@12.29.0"
 }

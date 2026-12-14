@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import type { Hono } from "hono";
 import { env } from "./env";
 import { neonQueue } from "./neon-queue";
 import { createApp } from "./processor";

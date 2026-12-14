@@ -5,9 +5,7 @@ const runtimeEnv = z.object({
   SHARED_SECRET: z.string().min(1),
 });
 
-const source: Record<string, unknown> = {
+export const env = runtimeEnv.parse({
   DATABASE_URL: process.env["DATABASE_URL"],
   SHARED_SECRET: process.env["SHARED_SECRET"],
-};
-
-export const env = runtimeEnv.parse(source);
+});
