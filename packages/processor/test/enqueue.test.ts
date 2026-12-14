@@ -1,6 +1,6 @@
 import type { EnqueueRequest } from "@personal-helper/shared";
 import { expect, it } from "vitest";
-import { createApp } from "../src/processor.js";
+import { createApp } from "../src/processor";
 
 const secret = "shared-secret";
 const shawshank = "https://www.imdb.com/title/tt0111161/";

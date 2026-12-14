@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { env } from "./env.js";
-import { neonQueue } from "./neon-queue.js";
-import { createApp } from "./processor.js";
+import { env } from "./env";
+import { neonQueue } from "./neon-queue";
+import { createApp } from "./processor";
 
 const app: Hono = createApp({
   queue: neonQueue(env.DATABASE_URL),
