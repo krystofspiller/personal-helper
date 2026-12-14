@@ -25,15 +25,15 @@ A label on a **work**, taken as an estimated match to a genre on its IMDb page.
 _Avoid_: keyword
 
 **Queue**:
-Pages waiting for **processing** or **resolution**. They stay until that step runs.
+Pages waiting for **processing** or **resolution**. A page stays through a failed attempt, and leaves when that step finishes.
 _Avoid_: watch list, inbox
 
 **Enqueue**:
-Placing a page on the **queue**. It does not put the **Title** on the **watch list**, and the user does not wait for that.
+Placing a page on the **queue**. It does not put the **Title** on the **watch list**, and the user does not wait for that. A **headword** that already has a waiting **digest item** is accepted and adds no page.
 _Avoid_: capture, processing, resolution
 
 **Processing**:
-Turning a queued page into a **watch list** entry: the duplicate check, gathering its data, creating the entry, and recording the action.
+The step for a queued IMDb page: a **watch list** entry, a **duplicate** skip, a **note correction**, or no entry when the page is not a **work**.
 _Avoid_: enqueue, capture
 
 **Duplicate**:
@@ -52,6 +52,10 @@ _Avoid_: audit log, digest
 The record of what **processing** or **resolution** did with a queued page: created a **watch list** entry, created a **digest item**, skipped a **duplicate**, or made a **note correction**.
 _Avoid_: history, activity
 
+**Log**:
+The private page where the **queue** is listed, followed by the **audit log**.
+_Avoid_: audit log, history
+
 ### Vocabulary
 
 **Headword**:
@@ -67,5 +71,5 @@ The definition text for a **headword**. The Anki card shows it on the front, and
 _Avoid_: meaning, definition
 
 **Resolution**:
-Turning a queued vocabulary URL into a **digest item**: the duplicate check, gathering its **gloss**, creating the item, and recording the action.
+The step for a queued vocabulary URL. It creates a **digest item**, or records a **duplicate** skip and creates none.
 _Avoid_: processing, capture
