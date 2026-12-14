@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { enqueuePath, logPath, type EnqueueRequest, type EnqueueResponse } from "@personal-helper/shared";
+import { enqueuePath, logPath } from "@personal-helper/shared";
+import type { EnqueueRequest, EnqueueResponse } from "@personal-helper/shared";
 import { Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import { html } from "hono/html";
@@ -51,14 +52,29 @@ export function createApp(deps: { queue: Queue; secret: string }) {
   return app;
 }
 
-function queuePage(urls: readonly string[]) {
-  return html`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Queue</title></head><body><h1>Still waiting</h1><ul>${urls.map(
-    (url) => html`<li>${url}</li>`,
-  )}</ul></body></html>`;
+function queuePage(urls: ReadonlyArray<string>) {
+  return html`<!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <title>Queue</title>
+      </head>
+      <body>
+        <h1>Still waiting</h1>
+        <ul>
+          ${urls.map((url) => html`<li>${url}</li>`)}
+        </ul>
+      </body>
+    </html>`;
+}
+
+function digest(value: string) {
+  return createHash("sha256").update(value).digest();
 }
 
 function secretsMatch(given: string, expected: string) {
-  if (expected.length === 0) return false;
-  const digest = (value: string) => createHash("sha256").update(value).digest();
+  if (expected.length === 0) {
+    return false;
+  }
   return timingSafeEqual(digest(given), digest(expected));
 }
