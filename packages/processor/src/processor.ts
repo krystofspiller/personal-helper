@@ -47,7 +47,7 @@ function isImdbTitleUrl(value: string) {
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   const host = url.hostname.toLowerCase();
   if (host !== "imdb.com" && !host.endsWith(".imdb.com")) return false;
-  return /^\/title\/tt\d+(?:\/|$)/.test(url.pathname.toLowerCase());
+  return /\/title\/tt\d+(?:\/|$)/.test(url.pathname.toLowerCase());
 }
 
 function readEnqueue(body: unknown): EnqueueRequest | null {
