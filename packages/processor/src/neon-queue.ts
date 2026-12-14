@@ -1,8 +1,8 @@
 import { neon } from "@neondatabase/serverless";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
-import type { Queue } from "./queue.js";
-import { queueItems } from "./schema.js";
+import type { Queue } from "./queue";
+import { queueItems } from "./schema";
 
 export function neonQueue(databaseUrl: string): Queue {
   let sql: ReturnType<typeof neon> | undefined;

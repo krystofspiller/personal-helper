@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import { html } from "hono/html";
 import { z } from "zod";
-import type { Queue } from "./queue.js";
+import type { Queue } from "./queue";
 
 const enqueueBody: z.ZodType<EnqueueRequest> = z.object({
   url: z.string(),
