@@ -5,6 +5,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     groups:
       npm-non-major:
         update-types:
@@ -12,10 +14,16 @@ updates:
           - patch
 
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers workflows; "/.github/actions/*" covers local composite actions
+    # (Dependabot does not scan those under "/" alone).
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     groups:
       actions-non-major:
         update-types:

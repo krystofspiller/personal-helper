@@ -6,30 +6,31 @@ on:
       - main
   pull_request:
 
+permissions: {}
+cache-mode: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
-permissions:
-  contents: read
 
 jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read # Required to checkout repository
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v4
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
         with:
-          node-version-file: .node-version
-          cache: pnpm
+          egress-policy: audit
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup
 
       - name: Typecheck
         run: pnpm typecheck
