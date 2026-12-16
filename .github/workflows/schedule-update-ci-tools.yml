@@ -1,0 +1,191 @@
+name: Update CI tools
+
+on:
+  schedule:
+    - cron: "30 6 * * SAT" # Run every Saturday at 6:30 AM UTC
+  workflow_dispatch:
+
+permissions: {}
+cache-mode: none
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update-ci-tools:
+    name: Update CI tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Required to push the CI tools update branch (.github/ci-tools.json only)
+      pull-requests: write # Required to open the CI tools update PR
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update pinned CI tools (7-day cooldown)
+        id: updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COOLDOWN_DAYS: "7"
+        run: |
+          set -euo pipefail
+
+          MANIFEST=".github/ci-tools.json"
+          summary=""
+
+          require_semver() {
+            local label="$1"
+            local value="$2"
+            if ! [[ "$value" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid ${label} version format: ${value}"
+              exit 1
+            fi
+          }
+
+          semver_gt() {
+            local candidate="$1"
+            local current="$2"
+            jq -en --arg a "$candidate" --arg b "$current" \
+              '($a | split(".") | map(tonumber)) > ($b | split(".") | map(tonumber))' \
+              >/dev/null
+          }
+
+          latest_npm_for_major() {
+            local pkg="$1"
+            local major="$2"
+            curl -fsSL "https://registry.npmjs.org/${pkg}" | jq -r \
+              --argjson days "$COOLDOWN_DAYS" \
+              --arg pattern "^${major}\\.[0-9]+\\.[0-9]+$" '
+              (now - $days * 86400) as $cutoff
+              | .time
+              | to_entries
+              | map(
+                  select(.key | test($pattern))
+                  | select((.value | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) <= $cutoff)
+                  | { version: .key, parts: (.key | split(".") | map(tonumber)) }
+                )
+              | sort_by(.parts)
+              | last.version // empty
+            '
+          }
+
+          # 1. pnpm (tracks current major line)
+          current_pnpm=$(jq -er '.pnpm' "$MANIFEST")
+          require_semver "current pnpm" "$current_pnpm"
+          latest_pnpm=$(latest_npm_for_major "pnpm" "${current_pnpm%%.*}")
+
+          if [ -z "$latest_pnpm" ]; then
+            echo "No pnpm ${current_pnpm%%.*}.x release older than ${COOLDOWN_DAYS} days found yet; keeping ${current_pnpm}"
+          else
+            require_semver "latest pnpm" "$latest_pnpm"
+            if semver_gt "$latest_pnpm" "$current_pnpm"; then
+              jq --arg v "$latest_pnpm" '.pnpm = $v' "$MANIFEST" > "${MANIFEST}.tmp"
+              mv "${MANIFEST}.tmp" "$MANIFEST"
+              summary="${summary}- \`pnpm\`: \`${current_pnpm}\` -> \`${latest_pnpm}\`"$'\n'
+              echo "Updated pnpm: $current_pnpm -> $latest_pnpm"
+            else
+              echo "pnpm is up to date: $current_pnpm (latest cooled-down: $latest_pnpm)"
+            fi
+          fi
+
+          # 2. vercel (tracks current major line)
+          current_vercel=$(jq -er '.vercel' "$MANIFEST")
+          require_semver "current vercel" "$current_vercel"
+          latest_vercel=$(latest_npm_for_major "vercel" "${current_vercel%%.*}")
+
+          if [ -z "$latest_vercel" ]; then
+            echo "No vercel ${current_vercel%%.*}.x release older than ${COOLDOWN_DAYS} days found yet; keeping ${current_vercel}"
+          else
+            require_semver "latest vercel" "$latest_vercel"
+            if semver_gt "$latest_vercel" "$current_vercel"; then
+              jq --arg v "$latest_vercel" '.vercel = $v' "$MANIFEST" > "${MANIFEST}.tmp"
+              mv "${MANIFEST}.tmp" "$MANIFEST"
+              summary="${summary}- \`vercel\`: \`${current_vercel}\` -> \`${latest_vercel}\`"$'\n'
+              echo "Updated vercel: $current_vercel -> $latest_vercel"
+            else
+              echo "vercel is up to date: $current_vercel (latest cooled-down: $latest_vercel)"
+            fi
+          fi
+
+          # 3. actionlint (version + amd64/arm64 SHA-256 checksums)
+          current_actionlint=$(jq -er '.actionlint.version' "$MANIFEST")
+          require_semver "current actionlint" "$current_actionlint"
+          latest_actionlint=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/rhysd/actionlint/releases?per_page=10" | jq -r \
+            --argjson days "$COOLDOWN_DAYS" '
+            (now - $days * 86400) as $cutoff
+            | map(
+                select(.draft == false and .prerelease == false)
+                | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                | select((.published_at | fromdateiso8601) <= $cutoff)
+                | {
+                    version: (.tag_name | ltrimstr("v")),
+                    parts: (.tag_name | ltrimstr("v") | split(".") | map(tonumber))
+                  }
+              )
+            | sort_by(.parts)
+            | last.version // empty
+          ')
+
+          if [ -z "$latest_actionlint" ]; then
+            echo "No actionlint release older than ${COOLDOWN_DAYS} days found yet; keeping ${current_actionlint}"
+          else
+            require_semver "latest actionlint" "$latest_actionlint"
+            if semver_gt "$latest_actionlint" "$current_actionlint"; then
+              checksums=$(curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${latest_actionlint}/actionlint_${latest_actionlint}_checksums.txt")
+              amd64_sha=$(printf '%s\n' "$checksums" | awk -v f="actionlint_${latest_actionlint}_linux_amd64.tar.gz" '$2 == f { print $1 }')
+              arm64_sha=$(printf '%s\n' "$checksums" | awk -v f="actionlint_${latest_actionlint}_linux_arm64.tar.gz" '$2 == f { print $1 }')
+
+              if ! [[ "$amd64_sha" =~ ^[0-9a-f]{64}$ ]] || ! [[ "$arm64_sha" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::Unexpected actionlint checksums (amd64=$amd64_sha, arm64=$arm64_sha)"
+                exit 1
+              fi
+
+              jq \
+                --arg v "$latest_actionlint" \
+                --arg amd64 "$amd64_sha" \
+                --arg arm64 "$arm64_sha" \
+                '.actionlint.version = $v | .actionlint.sha256.amd64 = $amd64 | .actionlint.sha256.arm64 = $arm64' \
+                "$MANIFEST" > "${MANIFEST}.tmp"
+              mv "${MANIFEST}.tmp" "$MANIFEST"
+              summary="${summary}- \`actionlint\`: \`${current_actionlint}\` -> \`${latest_actionlint}\`"$'\n'
+              echo "Updated actionlint: $current_actionlint -> $latest_actionlint"
+            else
+              echo "actionlint is up to date: $current_actionlint (latest cooled-down: $latest_actionlint)"
+            fi
+          fi
+
+          if [ -n "$summary" ] && [ -n "$(git status --porcelain "$MANIFEST")" ]; then
+            updated=true
+          else
+            updated=false
+          fi
+
+          {
+            echo "updated=$updated"
+            echo "summary<<EOF"
+            printf '%s' "$summary"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create PR
+        if: steps.updates.outputs.updated == 'true'
+        # Handles idempotent branch force-updates and PR updates cleanly.
+        uses: peter-evans/create-pull-request@v8.1.3 # zizmor: ignore[superfluous-actions]
+        with:
+          commit-message: "chore: auto-update pinned CI tools"
+          title: "chore: auto-update pinned CI tools"
+          body: |
+            This PR updates pinned CI tool versions in `.github/ci-tools.json` (honoring the 7-day release cooldown):
+
+            ${{ steps.updates.outputs.summary }}
+            This PR was automatically created by the Update CI tools workflow.
+          branch: chore/update-ci-tools

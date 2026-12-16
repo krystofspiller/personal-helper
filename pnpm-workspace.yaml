@@ -1,3 +1,23 @@
+minimumReleaseAge: 10080
+blockExoticSubdeps: true
+
+# TODO: Remove once these packages clear the 7-day minimumReleaseAge window:
+# - @cloudflare/oxlint-config@0.3.0 / @nkzw/oxlint-config@4.2.1 (after 2026-12-19)
+# - @rolldown/pluginutils@1.1.2 (after 2026-12-16)
+# - tsrs@7.1.0-rc.3 / @tsrs/* (after 2026-12-17)
+# - hono@5.0.2 (after 2026-12-19)
+# - knip@6.56.0 (after 2026-12-20)
+# - postcss@8.5.35 (after 2026-12-18)
+minimumReleaseAgeExclude:
+  - "@cloudflare/oxlint-config@0.3.0"
+  - "@nkzw/oxlint-config@4.2.1"
+  - "@rolldown/pluginutils@1.1.2"
+  - "tsrs@7.1.0-rc.3"
+  - "@tsrs/*"
+  - "hono@5.0.2"
+  - "knip@6.56.0"
+  - "postcss@8.5.35"
+
 packages:
   - "packages/*"
 

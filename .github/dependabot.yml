@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 version: 2
 updates:
   - package-ecosystem: npm
@@ -21,3 +22,54 @@ updates:
         update-types:
           - minor
           - patch
+=======
+# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+    schedule:
+      interval: "weekly"
+      day: "friday"
+      time: "17:00"
+      timezone: "Europe/Copenhagen"
+    cooldown:
+      default-days: 7
+    groups:
+      production-minor-and-patch:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+      development:
+        dependency-type: "development"
+
+  - package-ecosystem: "github-actions"
+    # "/" covers workflows; "/.github/actions/*" covers local composite actions
+    # (Dependabot does not scan those under "/" alone).
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    schedule:
+      interval: "weekly"
+      day: "friday"
+      time: "17:00"
+      timezone: "Europe/Copenhagen"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+>>>>>>> 9be57e2 (ci: harden GitHub Actions against supply-chain threats (#21))
