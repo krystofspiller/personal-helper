@@ -6,7 +6,7 @@ export default defineConfig({
     name: "Personal helper",
     description: "Put an IMDb work on the queue.",
     permissions: ["storage", "activeTab"],
-    optional_host_permissions: ["http://*/*", "https://*/*"],
+    host_permissions: ["http://*/*", "https://*/*"],
     ...distributionManifest(command),
   }),
 });

@@ -1,10 +1,6 @@
 import type { EnqueueRequest } from "@personal-helper/shared";
 import { expect, it } from "vitest";
-import {
-  closeTabAfterEnqueue,
-  decideEnqueue,
-  processorOriginPattern,
-} from "../src/enqueue-decision";
+import { closeTabAfterEnqueue, decideEnqueue, isHttpProcessorUrl } from "../src/enqueue-decision";
 
 const pageUrl = "https://www.imdb.com/title/tt0111161/";
 const secret = "shared-secret";
@@ -83,12 +79,12 @@ it("stays on the page when the response is not the enqueue contract", () => {
   expect(closeTabAfterEnqueue({ accepted: "true" })).toBe(false);
 });
 
-it("uses the processor origin when asking Chrome for permission", () => {
-  expect(processorOriginPattern("https://processor.example/personal-helper/")).toBe(
-    "https://processor.example/*",
-  );
+it("accepts an http or https processor URL", () => {
+  expect(isHttpProcessorUrl("https://processor.example/personal-helper/")).toBe(true);
+  expect(isHttpProcessorUrl("http://processor.example")).toBe(true);
 });
 
-it("withholds a permission pattern for an address Chrome cannot call", () => {
-  expect(processorOriginPattern("notaurl")).toBe(null);
+it("rejects a processor URL the extension cannot call", () => {
+  expect(isHttpProcessorUrl("notaurl")).toBe(false);
+  expect(isHttpProcessorUrl("ftp://files.example/processor")).toBe(false);
 });

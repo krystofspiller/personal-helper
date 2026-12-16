@@ -61,6 +61,14 @@ it("sets the update URL on the wxt build manifest", async () => {
   });
 });
 
+it("declares host access so Put in queue can send without an extra allow prompt", async () => {
+  const manifest = await manifestFor("build");
+  expect(manifest).toMatchObject({
+    host_permissions: ["http://*/*", "https://*/*"],
+  });
+  expect(manifest).not.toHaveProperty("optional_host_permissions");
+});
+
 it("names the GitHub release asset for a version", () => {
   expect(crxCodebaseUrl("0.0.0")).toBe(
     "https://github.com/krystofspiller/personal-helper/releases/download/extension-v0.0.0/personal-helper.crx",

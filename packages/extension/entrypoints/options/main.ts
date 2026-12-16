@@ -1,5 +1,5 @@
 import { browser } from "wxt/browser";
-import { processorOriginPattern } from "../../src/enqueue-decision";
+import { isHttpProcessorUrl } from "../../src/enqueue-decision";
 import { processorUrlKey, sharedSecretKey } from "../../src/extension-storage";
 
 const form = document.querySelector("#settings");
@@ -12,13 +12,11 @@ if (form !== null) {
     event.preventDefault();
     const processorUrl = readInput("processor-url")?.trim() ?? "";
     const sharedSecret = readInput("shared-secret") ?? "";
-    const pattern = processorOriginPattern(processorUrl);
-    if (pattern === null || sharedSecret.trim() === "") {
+    if (!isHttpProcessorUrl(processorUrl) || sharedSecret.trim() === "") {
       setStatus("Enter an http or https processor URL and the shared secret.");
       return;
     }
-    const granted = browser.permissions.request({ origins: [pattern] });
-    void save(processorUrl, sharedSecret.trim(), granted);
+    void save(processorUrl, sharedSecret.trim());
   });
 }
 
@@ -34,20 +32,12 @@ async function load(): Promise<void> {
   }
 }
 
-async function save(
-  processorUrl: string,
-  sharedSecret: string,
-  granted: Promise<boolean>,
-): Promise<void> {
+async function save(processorUrl: string, sharedSecret: string): Promise<void> {
   await browser.storage.local.set({
     [processorUrlKey]: processorUrl,
     [sharedSecretKey]: sharedSecret,
   });
-  if (await granted) {
-    setStatus("Saved.");
-    return;
-  }
-  setStatus("Saved. Chrome has not allowed the processor URL.");
+  setStatus("Saved.");
 }
 
 function readInput(id: string): string | null {
