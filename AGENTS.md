@@ -4,7 +4,7 @@ This repo builds a personal utility helper as a browser extension. It starts wit
 
 Read `docs/adr` before proposing any structural change. Run grill-with-docs before implementing a new feature.
 
-Pick up, spec, and track all work only through GitHub issues. Name the issue number in every related commit.
+Pick up, spec, and track all work only through GitHub issues. Name the issue in the branch (`issue-<n>-…`), every related commit, and the PR (`Closes #<n>` when the PR fully lands the ticket; `Refs #<n>` / `Part of #<n>` when it does not). Details: `docs/agents/issue-tracker.md`.
 
 ## Agent skills
 
