@@ -19,6 +19,8 @@ env:
 jobs:
   deploy:
     name: Deploy
+    # Dependabot PRs do not receive Actions secrets (VERCEL_*), so deploy cannot run.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
