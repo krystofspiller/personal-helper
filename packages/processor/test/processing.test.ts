@@ -491,6 +491,53 @@ it("replaces a wrong series count, keeps the rest of the note, and records the c
   expect(audit).toContain(newThronesNotes);
 });
 
+it("saves a corrected note before the review page records it", async () => {
+  const kept: WatchListEntry = {
+    imdbId: "tt0944947",
+    title: "Game of Thrones",
+    rating: 9.2,
+    tags: ["Drama", "Fantasy"],
+    notes: oldThronesNotes,
+    body: thronesUrl,
+    link: thronesLink,
+  };
+  const list = watchList({ tt0944947: thronesLink });
+  list.entries.push(kept);
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: imdb({
+      tt0944947: {
+        ...thrones,
+        title: "A Song of Ice and Fire",
+        rating: 1,
+        genres: ["Comedy"],
+      },
+    }),
+    watchList: list,
+    reviewPage: {
+      async append() {
+        throw new Error("review page is down");
+      },
+    },
+  });
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newThronesNotes }]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(thronesUrl);
+  expect(audit).toContain("Skipped");
+  expect(audit).toContain(`href="${thronesLink}"`);
+  expect(audit).not.toContain("Note correction");
+});
+
 it("removes a count sitting on a movie and keeps the rest of the note", async () => {
   const oldNotes = "Seen in the theater. 2 seasons, 20 episodes";
   const newNotes = "Seen in the theater.";
