@@ -32,6 +32,8 @@ type Deps = {
   imdb: Imdb;
   watchList: WatchList;
   reviewPage: ReviewPage;
+  /** Keeps accept-time processing alive after the HTTP response. Vercel supplies this. */
+  waitUntil?: (task: Promise<unknown>) => void;
 };
 
 export function createApp(deps: Deps) {
@@ -60,7 +62,8 @@ export function createApp(deps: Deps) {
       return c.json({ accepted: false } satisfies EnqueueResponse, 400);
     }
     await deps.queue.add(request.data.url);
-    void processWhenIdle().catch(() => undefined);
+    const processing = processWhenIdle().catch(() => undefined);
+    deps.waitUntil?.(processing);
     return c.json({ accepted: true } satisfies EnqueueResponse);
   });
 

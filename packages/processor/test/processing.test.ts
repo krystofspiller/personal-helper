@@ -830,6 +830,56 @@ it("records an episode, a special, a short, or a video as not a work and creates
   expect(earlier).toBeGreaterThan(newest);
 });
 
+it("finishes processing that started when the page was accepted, after the response", async () => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const background: Array<Promise<unknown>> = [];
+  const list = watchList({ tt0111161: shawshankLink });
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: {
+      async title(id: string) {
+        await gate;
+        if (id !== shawshank.id) {
+          throw new Error(`IMDb has no title ${id}`);
+        }
+        return shawshank;
+      },
+    },
+    watchList: list,
+    reviewPage: reviewPage(),
+    waitUntil(task) {
+      background.push(task);
+    },
+  });
+
+  const response = await postEnqueue(app, {
+    url: shawshankUrl,
+    secret,
+  } satisfies EnqueueRequest);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ accepted: true });
+  expect(list.entries).toEqual([]);
+  expect(section(await (await readLog(app)).text(), "Still waiting", "Audit log")).toContain(
+    shawshankUrl,
+  );
+
+  if (release === undefined) {
+    throw new Error("IMDb read was not held");
+  }
+  release();
+  await Promise.all(background);
+
+  expect(list.entries).toHaveLength(1);
+  const html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(shawshankUrl);
+  expect(section(html, "Audit log")).toContain("Added");
+  expect(section(html, "Audit log")).toContain(`href="${shawshankLink}"`);
+});
+
 it("leaves the page queued when the IMDb read fails, then adds it on a later sweep", async () => {
   let readable = false;
   const list = watchList({ tt0111161: shawshankLink });
