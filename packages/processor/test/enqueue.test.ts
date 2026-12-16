@@ -8,6 +8,7 @@ const shawshank = "https://www.imdb.com/title/tt0111161/";
 function memoryQueue() {
   const items: Array<{ id: number; url: string }> = [];
   let nextId = 1;
+  let processing = false;
   return {
     async add(url: string) {
       items.push({ id: nextId, url });
@@ -39,6 +40,18 @@ function memoryQueue() {
     },
     async auditLog() {
       return [];
+    },
+    async tryExclusive(work: () => Promise<void>) {
+      if (processing) {
+        return false;
+      }
+      processing = true;
+      try {
+        await work();
+        return true;
+      } finally {
+        processing = false;
+      }
     },
   };
 }

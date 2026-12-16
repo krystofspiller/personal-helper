@@ -42,8 +42,8 @@ export function createApp(deps: Deps) {
 
   function processWhenIdle() {
     const run = chain.then(
-      () => processQueued(deps),
-      () => processQueued(deps),
+      () => deps.queue.tryExclusive(() => processQueued(deps)),
+      () => deps.queue.tryExclusive(() => processQueued(deps)),
     );
     chain = run.then(
       () => undefined,

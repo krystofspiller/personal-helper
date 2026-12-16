@@ -34,4 +34,9 @@ export type Queue = {
   recordNotAWork(entry: AuditNotAWork): Promise<void>;
   /** Newest outcome first. */
   auditLog(): Promise<ReadonlyArray<AuditEntry>>;
+  /**
+   * Runs queue processing only when no other run holds the lock.
+   * Returns false when another run, including one in another isolate, already holds it.
+   */
+  tryExclusive(work: () => Promise<void>): Promise<boolean>;
 };

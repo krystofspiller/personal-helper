@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EnqueueRequest } from "@personal-helper/shared";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/processor";
 
@@ -49,6 +49,7 @@ function memoryQueue() {
     | { outcome: "not-a-work"; imdbId: string }
   > = [];
   let nextId = 1;
+  let processing = false;
   return {
     async add(url: string) {
       items.push({ id: nextId, url });
@@ -86,6 +87,18 @@ function memoryQueue() {
     },
     async auditLog() {
       return audit;
+    },
+    async tryExclusive(work: () => Promise<void>) {
+      if (processing) {
+        return false;
+      }
+      processing = true;
+      try {
+        await work();
+        return true;
+      } finally {
+        processing = false;
+      }
     },
   };
 }
@@ -398,6 +411,56 @@ it("processes queued works one at a time", async () => {
   const earlier = audit.indexOf(godfatherLink);
   expect(newest).toBeGreaterThan(-1);
   expect(earlier).toBeGreaterThan(newest);
+});
+
+it("does not add the same work twice when two processors run at once", async () => {
+  const queue = memoryQueue();
+  let releaseRead: (() => void) | undefined;
+  const readHeld = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let reads = 0;
+  const list = watchList({ tt0111161: shawshankLink });
+  const watch = {
+    entries: list.entries,
+    async findByImdbId(imdbId: string) {
+      reads += 1;
+      if (reads === 1) {
+        await readHeld;
+      }
+      return list.findByImdbId(imdbId);
+    },
+    add: list.add.bind(list),
+    updateNotes: list.updateNotes.bind(list),
+  };
+  const shared = {
+    queue,
+    secret,
+    imdb: imdb({ tt0111161: shawshank }),
+    watchList: watch,
+    reviewPage: reviewPage(),
+  };
+  const appA = createApp(shared);
+  const appB = createApp(shared);
+
+  expect(
+    (await postEnqueue(appA, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  await vi.waitFor(() => {
+    expect(reads).toBe(1);
+  });
+
+  const sweep = await postSweep(appB);
+  expect(sweep.status).toBe(200);
+  expect(list.entries).toHaveLength(0);
+
+  if (releaseRead === undefined) {
+    throw new Error("watch list read was not held");
+  }
+  releaseRead();
+  await vi.waitFor(() => {
+    expect(list.entries).toHaveLength(1);
+  });
 });
 
 it("skips a duplicate whose note count is already right and leaves the entry unchanged", async () => {

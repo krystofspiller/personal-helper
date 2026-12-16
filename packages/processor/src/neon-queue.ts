@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { Client, neon } from "@neondatabase/serverless";
 import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import type { AuditAdd, AuditEntry, AuditNoteCorrection, AuditNotAWork, Queue } from "./queue";
@@ -110,6 +110,23 @@ export function neonQueue(databaseUrl: string): Queue {
         title: "",
         watchListUrl: "",
       });
+    },
+    async tryExclusive(work) {
+      const session = new Client(databaseUrl);
+      await session.connect();
+      try {
+        const result = await session.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_lock(hashtext('personal-helper-queue')) AS locked",
+        );
+        if (result.rows[0]?.locked !== true) {
+          return false;
+        }
+        await work();
+        return true;
+      } finally {
+        // Closing the session releases the advisory lock, including if this run is killed.
+        await session.end();
+      }
     },
     async auditLog() {
       await ensureTables();
