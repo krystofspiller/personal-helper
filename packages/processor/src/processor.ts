@@ -134,7 +134,7 @@ async function processItem(deps: Deps, item: QueueItem) {
       await deps.queue.remove(item.id);
       return;
     }
-    if (seriesCountIsRight(title, existing.notes)) {
+    if (noteCountIsRight(title, existing.notes)) {
       await deps.queue.recordSkip({
         imdbId: existing.imdbId,
         title: existing.title,
@@ -202,6 +202,13 @@ function removedMovieCount(title: ImdbTitle, notes: string) {
     return null;
   }
   return notes.replace(seasonEpisodeCount, "").trim();
+}
+
+function noteCountIsRight(title: ImdbTitle, notes: string) {
+  if (title.titleType === "movie" || title.titleType === "tvMovie") {
+    return seasonEpisodeCountIn(notes) === null;
+  }
+  return seriesCountIsRight(title, notes);
 }
 
 function seriesCountIsRight(title: ImdbTitle, notes: string) {

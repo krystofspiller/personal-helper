@@ -1,6 +1,6 @@
 import { Client } from "@notionhq/client";
 
-export type NoteCorrection = {
+type NoteCorrection = {
   oldText: string;
   newText: string;
   watchListUrl: string;

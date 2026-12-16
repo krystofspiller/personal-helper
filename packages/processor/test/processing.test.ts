@@ -584,6 +584,72 @@ it("removes a count sitting on a movie and keeps the rest of the note", async ()
   expect(audit).toContain(newNotes);
 });
 
+it("finishes a retry after a create as a skip and does not add the work twice", async () => {
+  const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+  expect(list.entries).toHaveLength(1);
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0111161",
+      title: "The Shawshank Redemption",
+      rating: 9.3,
+      tags: ["Drama", "Crime"],
+      notes: "",
+      body: shawshankUrl,
+      link: shawshankLink,
+    },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(shawshankUrl);
+  expect(audit.indexOf("Skipped")).toBeGreaterThan(-1);
+  expect(audit.indexOf("Added")).toBeGreaterThan(audit.indexOf("Skipped"));
+  expect(audit).toContain(`href="${shawshankLink}"`);
+});
+
+it("finishes a retry after a series create as a skip and does not add the work twice", async () => {
+  const { app, list, review } = processor({ tt0944947: thrones }, { tt0944947: thronesLink });
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0944947",
+      title: "Game of Thrones",
+      rating: 9.2,
+      tags: ["Drama", "Fantasy"],
+      notes: "8 seasons, 74 episodes",
+      body: thronesUrl,
+      link: thronesLink,
+    },
+  ]);
+  expect(review.corrections).toEqual([]);
+
+  const audit = section(await (await readLog(app)).text(), "Audit log");
+  expect(audit.indexOf("Skipped")).toBeGreaterThan(-1);
+  expect(audit.indexOf("Added")).toBeGreaterThan(audit.indexOf("Skipped"));
+  expect(audit).toContain(`href="${thronesLink}"`);
+});
+
 it("rejects a sweep without the shared secret", async () => {
   const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
 
