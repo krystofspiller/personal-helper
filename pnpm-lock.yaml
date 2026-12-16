@@ -240,9 +240,6 @@ importers:
       '@personal-helper/shared':
         specifier: workspace:*
         version: link:../shared
-      '@types/node':
-        specifier: 26.6.11
-        version: 26.6.11
       '@vercel/functions':
         specifier: 3.12.2
         version: 3.12.2
@@ -256,6 +253,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

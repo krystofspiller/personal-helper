@@ -2,8 +2,8 @@ import { Client, isFullBlock, isFullDatabase, isFullPage } from "@notionhq/clien
 import type { PageObjectResponse, RichTextItemResponse } from "@notionhq/client";
 
 const titleProperty = "Title";
-const imdbIdProperty = "IMDb id";
-const ratingProperty = "Rating";
+const imdbIdProperty = "IMDB ID";
+const ratingProperty = "IMDB Rating";
 const tagsProperty = "Tags";
 const notesProperty = "Notes";
 
@@ -135,7 +135,7 @@ function readText(page: PageObjectResponse, name: string, kind: "title" | "rich_
 function readRating(page: PageObjectResponse) {
   const property = page.properties[ratingProperty];
   if (property === undefined || !("type" in property) || property.type !== "number") {
-    throw new Error("Watch list entry is missing Rating");
+    throw new Error(`Watch list entry is missing ${ratingProperty}`);
   }
   return property.number;
 }
