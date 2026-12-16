@@ -4,5 +4,5 @@
       "VERCEL_EXPERIMENTAL_BACKENDS": "1"
     }
   },
-  "installCommand": "pnpm install --frozen-lockfile --filter @personal-helper/processor..."
+  "installCommand": "cd ../.. && pnpm install --frozen-lockfile --filter @personal-helper/processor..."
 }
