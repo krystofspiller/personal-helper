@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="manifest.open_in_tab" content="true" />
+    <title>Personal helper options</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Personal helper</h1>
+      <form id="settings">
+        <label>
+          Processor URL
+          <input
+            id="processor-url"
+            name="processorUrl"
+            type="url"
+            required
+            autocomplete="url"
+            placeholder="https://processor.example"
+          />
+        </label>
+        <label>
+          Shared secret
+          <input
+            id="shared-secret"
+            name="sharedSecret"
+            type="password"
+            required
+            autocomplete="off"
+          />
+        </label>
+        <button type="submit">Save</button>
+        <p id="status" role="status"></p>
+      </form>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
