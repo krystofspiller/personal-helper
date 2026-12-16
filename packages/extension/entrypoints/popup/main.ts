@@ -1,9 +1,5 @@
 import { browser } from "wxt/browser";
-import {
-  closeTabAfterEnqueue,
-  decideEnqueue,
-  processorOriginPattern,
-} from "../../src/enqueue-decision";
+import { closeTabAfterEnqueue, decideEnqueue } from "../../src/enqueue-decision";
 import { processorUrlKey, sharedSecretKey } from "../../src/extension-storage";
 import { offerPutInQueue } from "../../src/offer-put-in-queue";
 import { readTitleTypeMessage, titleTypeFromMessage } from "../../src/title-type-message";
@@ -46,22 +42,8 @@ async function putInQueue(
     showOptionsButton();
     return;
   }
-  if (typeof processorUrl !== "string") {
-    return;
-  }
-  const pattern = processorOriginPattern(processorUrl);
-  if (pattern === null) {
-    showStatus("Add the shared secret and the processor URL in options.");
-    return;
-  }
   button.disabled = true;
-  const granted = browser.permissions.request({ origins: [pattern] });
   try {
-    if (!(await granted)) {
-      showStatus("Chrome has not allowed the processor URL.");
-      button.disabled = false;
-      return;
-    }
     const response = await fetch(decision.endpoint, {
       method: "POST",
       headers: { "content-type": "application/json" },

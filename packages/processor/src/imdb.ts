@@ -46,7 +46,6 @@ export type ImdbTitle = {
   title: string;
   rating: number | null;
   genres: ReadonlyArray<string>;
-  keywords: ReadonlyArray<string>;
   titleType: string;
   seasons: number | null;
   episodes: number | null;
@@ -98,7 +97,6 @@ export function imdbGraphql(): Imdb {
         title: title.titleText.text,
         rating: title.ratingsSummary?.aggregateRating ?? null,
         genres,
-        keywords: [],
         titleType: title.titleType.id,
         seasons: seasons === undefined || seasons === null ? null : seasons.length,
         episodes: episodes === undefined ? null : episodes,

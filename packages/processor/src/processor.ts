@@ -32,6 +32,8 @@ type Deps = {
   imdb: Imdb;
   watchList: WatchList;
   reviewPage: ReviewPage;
+  /** Keeps accept-time processing alive after the HTTP response. Vercel supplies this. */
+  waitUntil?: (task: Promise<unknown>) => void;
 };
 
 export function createApp(deps: Deps) {
@@ -40,8 +42,8 @@ export function createApp(deps: Deps) {
 
   function processWhenIdle() {
     const run = chain.then(
-      () => processQueued(deps),
-      () => processQueued(deps),
+      () => deps.queue.tryExclusive(() => processQueued(deps)),
+      () => deps.queue.tryExclusive(() => processQueued(deps)),
     );
     chain = run.then(
       () => undefined,
@@ -60,7 +62,8 @@ export function createApp(deps: Deps) {
       return c.json({ accepted: false } satisfies EnqueueResponse, 400);
     }
     await deps.queue.add(request.data.url);
-    void processWhenIdle().catch(() => undefined);
+    const processing = processWhenIdle().catch(() => undefined);
+    deps.waitUntil?.(processing);
     return c.json({ accepted: true } satisfies EnqueueResponse);
   });
 
@@ -77,7 +80,7 @@ export function createApp(deps: Deps) {
   app.use(
     logPath,
     basicAuth({
-      realm: "queue",
+      realm: "log",
       invalidUserMessage: () => "",
       verifyUser: (_username, password) => secretsMatch(password, deps.secret),
     }),
@@ -86,7 +89,7 @@ export function createApp(deps: Deps) {
   app.get(logPath, async (c) => {
     const urls = await deps.queue.waiting();
     const audit = await deps.queue.auditLog();
-    return c.html(queuePage(urls, audit));
+    return c.html(logPage(urls, audit));
   });
 
   return app;
@@ -114,10 +117,6 @@ async function processItem(deps: Deps, item: QueueItem) {
     await deps.queue.remove(item.id);
     return;
   }
-  const notes = notesFor(title);
-  if (notes === null) {
-    return;
-  }
   const existing = await deps.watchList.findByImdbId(title.id);
   if (existing !== null) {
     const oldText = existing.notes;
@@ -139,14 +138,16 @@ async function processItem(deps: Deps, item: QueueItem) {
       await deps.queue.remove(item.id);
       return;
     }
-    if (noteCountIsRight(title, existing.notes)) {
-      await deps.queue.recordSkip({
-        imdbId: existing.imdbId,
-        title: existing.title,
-        watchListUrl: existing.link,
-      });
-      await deps.queue.remove(item.id);
-    }
+    await deps.queue.recordSkip({
+      imdbId: existing.imdbId,
+      title: existing.title,
+      watchListUrl: existing.link,
+    });
+    await deps.queue.remove(item.id);
+    return;
+  }
+  const notes = notesFor(title);
+  if (notes === null) {
     return;
   }
   const saved = await deps.watchList.add({
@@ -198,14 +199,16 @@ function replacedSeriesCount(title: ImdbTitle, notes: string) {
   ) {
     return null;
   }
+  const phrase = seriesNotes(title.seasons, title.episodes);
   const found = seasonEpisodeCountIn(notes);
   if (found === null) {
-    return null;
+    const kept = notes.trim();
+    return kept.length === 0 ? phrase : `${kept} ${phrase}`;
   }
   if (found.seasons === title.seasons && found.episodes === title.episodes) {
     return null;
   }
-  return notes.replace(seasonEpisodeCount, seriesNotes(title.seasons, title.episodes));
+  return notes.replace(seasonEpisodeCount, phrase);
 }
 
 function removedMovieCount(title: ImdbTitle, notes: string) {
@@ -216,28 +219,6 @@ function removedMovieCount(title: ImdbTitle, notes: string) {
     return null;
   }
   return notes.replace(seasonEpisodeCount, "").trim();
-}
-
-function noteCountIsRight(title: ImdbTitle, notes: string) {
-  if (title.titleType === "movie" || title.titleType === "tvMovie") {
-    return seasonEpisodeCountIn(notes) === null;
-  }
-  return seriesCountIsRight(title, notes);
-}
-
-function seriesCountIsRight(title: ImdbTitle, notes: string) {
-  if (
-    (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
-    title.seasons === null ||
-    title.episodes === null
-  ) {
-    return false;
-  }
-  const found = seasonEpisodeCountIn(notes);
-  if (found === null) {
-    return false;
-  }
-  return found.seasons === title.seasons && found.episodes === title.episodes;
 }
 
 function seasonEpisodeCountIn(notes: string) {
@@ -267,12 +248,12 @@ function imdbId(pageUrl: string) {
   return id === undefined ? null : id.toLowerCase();
 }
 
-function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>) {
+function logPage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>) {
   return html`<!DOCTYPE html>
     <html lang="en">
       <head>
         <meta charset="utf-8" />
-        <title>Queue</title>
+        <title>Log</title>
       </head>
       <body>
         <h1>Still waiting</h1>

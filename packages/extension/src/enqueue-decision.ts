@@ -25,12 +25,8 @@ export function closeTabAfterEnqueue(body: unknown): boolean {
   return readEnqueueResponse(body)?.accepted === true;
 }
 
-export function processorOriginPattern(processorUrl: string): string | null {
-  const url = httpUrl(processorUrl);
-  if (url === null) {
-    return null;
-  }
-  return `${url.origin}/*`;
+export function isHttpProcessorUrl(processorUrl: string): boolean {
+  return httpUrl(processorUrl) !== null;
 }
 
 function enqueueEndpoint(processorUrl: unknown): string | null {

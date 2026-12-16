@@ -11,6 +11,7 @@
     "@notionhq/client": "5.34.0",
     "@personal-helper/shared": "workspace:*",
     "@types/node": "26.6.11",
+    "@vercel/functions": "3.12.2",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.2",
     "zod": "4.6.7"

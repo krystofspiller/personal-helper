@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EnqueueRequest } from "@personal-helper/shared";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createApp } from "../src/processor";
 
@@ -14,7 +14,6 @@ type ImdbTitle = {
   title: string;
   rating: number | null;
   genres: ReadonlyArray<string>;
-  keywords: ReadonlyArray<string>;
   titleType: string;
   seasons: number | null;
   episodes: number | null;
@@ -50,6 +49,7 @@ function memoryQueue() {
     | { outcome: "not-a-work"; imdbId: string }
   > = [];
   let nextId = 1;
+  let processing = false;
   return {
     async add(url: string) {
       items.push({ id: nextId, url });
@@ -87,6 +87,18 @@ function memoryQueue() {
     },
     async auditLog() {
       return audit;
+    },
+    async tryExclusive(work: () => Promise<void>) {
+      if (processing) {
+        return false;
+      }
+      processing = true;
+      try {
+        await work();
+        return true;
+      } finally {
+        processing = false;
+      }
     },
   };
 }
@@ -201,7 +213,6 @@ const shawshank: ImdbTitle = {
   title: "The Shawshank Redemption",
   rating: 9.3,
   genres: ["Drama", "Crime"],
-  keywords: ["prison", "wrongful imprisonment"],
   titleType: "movie",
   seasons: 2,
   episodes: 20,
@@ -248,7 +259,6 @@ const dayAfter: ImdbTitle = {
   title: "The Day After",
   rating: 7,
   genres: ["Drama", "Sci-Fi"],
-  keywords: ["nuclear war", "kansas"],
   titleType: "tvMovie",
   seasons: 4,
   episodes: 12,
@@ -282,7 +292,6 @@ const thrones: ImdbTitle = {
   title: "Game of Thrones",
   rating: 9.2,
   genres: ["Drama", "Fantasy"],
-  keywords: ["dragon", "throne"],
   titleType: "tvSeries",
   seasons: 8,
   episodes: 74,
@@ -316,7 +325,6 @@ const brothers: ImdbTitle = {
   title: "Band of Brothers",
   rating: 9.4,
   genres: ["Action", "Drama", "History", "War"],
-  keywords: ["world war ii", "easy company"],
   titleType: "tvMiniSeries",
   seasons: 1,
   episodes: 10,
@@ -351,7 +359,6 @@ it("processes queued works one at a time", async () => {
     title: "The Godfather",
     rating: 9.2,
     genres: ["Crime", "Drama"],
-    keywords: ["mafia"],
     titleType: "movie",
     seasons: null,
     episodes: null,
@@ -404,6 +411,56 @@ it("processes queued works one at a time", async () => {
   const earlier = audit.indexOf(godfatherLink);
   expect(newest).toBeGreaterThan(-1);
   expect(earlier).toBeGreaterThan(newest);
+});
+
+it("does not add the same work twice when two processors run at once", async () => {
+  const queue = memoryQueue();
+  let releaseRead: (() => void) | undefined;
+  const readHeld = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let reads = 0;
+  const list = watchList({ tt0111161: shawshankLink });
+  const watch = {
+    entries: list.entries,
+    async findByImdbId(imdbId: string) {
+      reads += 1;
+      if (reads === 1) {
+        await readHeld;
+      }
+      return list.findByImdbId(imdbId);
+    },
+    add: list.add.bind(list),
+    updateNotes: list.updateNotes.bind(list),
+  };
+  const shared = {
+    queue,
+    secret,
+    imdb: imdb({ tt0111161: shawshank }),
+    watchList: watch,
+    reviewPage: reviewPage(),
+  };
+  const appA = createApp(shared);
+  const appB = createApp(shared);
+
+  expect(
+    (await postEnqueue(appA, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  await vi.waitFor(() => {
+    expect(reads).toBe(1);
+  });
+
+  const sweep = await postSweep(appB);
+  expect(sweep.status).toBe(200);
+  expect(list.entries).toHaveLength(0);
+
+  if (releaseRead === undefined) {
+    throw new Error("watch list read was not held");
+  }
+  releaseRead();
+  await vi.waitFor(() => {
+    expect(list.entries).toHaveLength(1);
+  });
 });
 
 it("skips a duplicate whose note count is already right and leaves the entry unchanged", async () => {
@@ -496,6 +553,105 @@ it("replaces a wrong series count, keeps the rest of the note, and records the c
   expect(audit).toContain("Game of Thrones");
   expect(audit).toContain(oldThronesNotes);
   expect(audit).toContain(newThronesNotes);
+});
+
+it("corrects a duplicate series whose note has no season and episode count, and the page leaves the queue", async () => {
+  const oldNotes = "Loved the pilot.";
+  const newNotes = "Loved the pilot. 1 season, 10 episodes";
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes: oldNotes,
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list, review } = processor({ tt0185906: brothers }, { tt0185906: brothersLink });
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newNotes }]);
+  expect(review.corrections).toEqual([
+    { oldText: oldNotes, newText: newNotes, watchListUrl: brothersLink },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(brothersUrl);
+  expect(audit).toContain("Note correction");
+  expect(audit).toContain(`href="${brothersLink}"`);
+  expect(audit).toContain(oldNotes);
+  expect(audit).toContain(newNotes);
+});
+
+it("corrects a duplicate series whose note count cannot be read, and the page leaves the queue", async () => {
+  const oldNotes = "about eight seasons";
+  const newNotes = "about eight seasons 1 season, 10 episodes";
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes: oldNotes,
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list, review } = processor({ tt0185906: brothers }, { tt0185906: brothersLink });
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newNotes }]);
+  expect(review.corrections).toEqual([
+    { oldText: oldNotes, newText: newNotes, watchListUrl: brothersLink },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(brothersUrl);
+  expect(section(html, "Audit log")).toContain("Note correction");
+});
+
+it("skips a duplicate series when IMDb has no season or episode count, and the page leaves the queue", async () => {
+  const notes = "Loved the pilot. 6 seasons, 70 episodes";
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes,
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list, review } = processor(
+    { tt0185906: { ...brothers, seasons: 1, episodes: null } },
+    { tt0185906: brothersLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([kept]);
+  expect(review.corrections).toEqual([]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(brothersUrl);
+  expect(audit).toContain("Skipped");
+  expect(audit).toContain(`href="${brothersLink}"`);
+  expect(audit).not.toContain("Note correction");
 });
 
 it("saves a corrected note before the review page records it", async () => {
@@ -667,7 +823,6 @@ const ozymandias: ImdbTitle = {
   title: "Ozymandias",
   rating: 10,
   genres: ["Crime", "Drama", "Thriller"],
-  keywords: ["meth"],
   titleType: "tvEpisode",
   seasons: null,
   episodes: null,
@@ -678,7 +833,6 @@ const charlieBrown: ImdbTitle = {
   title: "A Charlie Brown Christmas",
   rating: 8.3,
   genres: ["Animation", "Comedy", "Family"],
-  keywords: ["christmas"],
   titleType: "tvSpecial",
   seasons: null,
   episodes: null,
@@ -689,7 +843,6 @@ const piper: ImdbTitle = {
   title: "Piper",
   rating: 8.3,
   genres: ["Animation", "Short", "Family"],
-  keywords: ["sandpiper"],
   titleType: "short",
   seasons: null,
   episodes: null,
@@ -700,7 +853,6 @@ const lemonade: ImdbTitle = {
   title: "Lemonade",
   rating: 7.8,
   genres: ["Music"],
-  keywords: ["beyonce"],
   titleType: "video",
   seasons: null,
   episodes: null,
@@ -739,6 +891,56 @@ it("records an episode, a special, a short, or a video as not a work and creates
   const earlier = audit.indexOf(ozymandias.id);
   expect(newest).toBeGreaterThan(-1);
   expect(earlier).toBeGreaterThan(newest);
+});
+
+it("finishes processing that started when the page was accepted, after the response", async () => {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const background: Array<Promise<unknown>> = [];
+  const list = watchList({ tt0111161: shawshankLink });
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: {
+      async title(id: string) {
+        await gate;
+        if (id !== shawshank.id) {
+          throw new Error(`IMDb has no title ${id}`);
+        }
+        return shawshank;
+      },
+    },
+    watchList: list,
+    reviewPage: reviewPage(),
+    waitUntil(task) {
+      background.push(task);
+    },
+  });
+
+  const response = await postEnqueue(app, {
+    url: shawshankUrl,
+    secret,
+  } satisfies EnqueueRequest);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ accepted: true });
+  expect(list.entries).toEqual([]);
+  expect(section(await (await readLog(app)).text(), "Still waiting", "Audit log")).toContain(
+    shawshankUrl,
+  );
+
+  if (release === undefined) {
+    throw new Error("IMDb read was not held");
+  }
+  release();
+  await Promise.all(background);
+
+  expect(list.entries).toHaveLength(1);
+  const html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(shawshankUrl);
+  expect(section(html, "Audit log")).toContain("Added");
+  expect(section(html, "Audit log")).toContain(`href="${shawshankLink}"`);
 });
 
 it("leaves the page queued when the IMDb read fails, then adds it on a later sweep", async () => {
