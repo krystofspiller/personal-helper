@@ -6,15 +6,12 @@ on:
       - main
   pull_request:
 
+permissions: {}
+cache-mode: none
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
-env:
-  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-  VERCEL_CLI_VERSION: 69.2.0
 
 jobs:
   deploy:
@@ -22,19 +19,45 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
-      pull-requests: write
+      contents: read # Required to checkout repository and read pinned Vercel version
     outputs:
       url: ${{ steps.deploy.outputs.url }}
       build_url: ${{ steps.deploy.outputs.build_url }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve pinned Vercel CLI version
+        id: tools
+        run: |
+          set -euo pipefail
+          vercel_version=$(jq -er '.vercel' .github/ci-tools.json)
+          if ! [[ "$vercel_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid vercel version in .github/ci-tools.json: $vercel_version"
+            exit 1
+          fi
+          echo "vercel=${vercel_version}" >> "$GITHUB_OUTPUT"
 
       - name: Install Vercel CLI
-        run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
+        # Version pinned in .github/ci-tools.json (7-day cooldown updater).
+        run: npm install --global "vercel@${VERCEL_CLI_VERSION}" # zizmor: ignore[adhoc-packages]
+        env:
+          VERCEL_CLI_VERSION: ${{ steps.tools.outputs.vercel }}
 
       - name: Deploy
         id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           LOG=$(mktemp)
@@ -61,12 +84,25 @@ jobs:
           echo "Deployed to ${PREVIEW_URL}"
           echo "Build ${BUILD_URL}"
 
+  comment-preview:
+    name: Comment preview URL
+    needs: deploy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # Required to comment preview/build URLs on PRs
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
       - name: Comment preview URL
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9.0.0
         env:
-          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
-          BUILD_URL: ${{ steps.deploy.outputs.build_url }}
+          PREVIEW_URL: ${{ needs.deploy.outputs.url }}
+          BUILD_URL: ${{ needs.deploy.outputs.build_url }}
         with:
           script: |
             const previewUrl = process.env.PREVIEW_URL;
@@ -107,8 +143,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      pull-requests: read
+      pull-requests: read # Required to list open Dependabot PRs
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
       - name: Get Dependabot PR count
         id: dependabot-prs
         env:
@@ -148,6 +189,11 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@v2.24.0
+        with:
+          egress-policy: audit
+
       - name: Send push notification
         env:
           PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
