@@ -101,7 +101,7 @@ it("accepts an IMDb title URL with the shared secret and shows it still waiting 
   const html = await log.text();
 
   expect(log.status).toBe(200);
-  expect(html).toContain("<title>Queue</title>");
+  expect(html).toContain("<title>Log</title>");
   expect(html).toContain("Still waiting");
   expect(html).toContain(shawshank);
 });

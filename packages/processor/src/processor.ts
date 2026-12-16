@@ -77,7 +77,7 @@ export function createApp(deps: Deps) {
   app.use(
     logPath,
     basicAuth({
-      realm: "queue",
+      realm: "log",
       invalidUserMessage: () => "",
       verifyUser: (_username, password) => secretsMatch(password, deps.secret),
     }),
@@ -86,7 +86,7 @@ export function createApp(deps: Deps) {
   app.get(logPath, async (c) => {
     const urls = await deps.queue.waiting();
     const audit = await deps.queue.auditLog();
-    return c.html(queuePage(urls, audit));
+    return c.html(logPage(urls, audit));
   });
 
   return app;
@@ -267,12 +267,12 @@ function imdbId(pageUrl: string) {
   return id === undefined ? null : id.toLowerCase();
 }
 
-function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>) {
+function logPage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>) {
   return html`<!DOCTYPE html>
     <html lang="en">
       <head>
         <meta charset="utf-8" />
-        <title>Queue</title>
+        <title>Log</title>
       </head>
       <body>
         <h1>Still waiting</h1>
