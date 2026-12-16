@@ -14,7 +14,6 @@ type ImdbTitle = {
   title: string;
   rating: number | null;
   genres: ReadonlyArray<string>;
-  keywords: ReadonlyArray<string>;
   titleType: string;
   seasons: number | null;
   episodes: number | null;
@@ -201,7 +200,6 @@ const shawshank: ImdbTitle = {
   title: "The Shawshank Redemption",
   rating: 9.3,
   genres: ["Drama", "Crime"],
-  keywords: ["prison", "wrongful imprisonment"],
   titleType: "movie",
   seasons: 2,
   episodes: 20,
@@ -248,7 +246,6 @@ const dayAfter: ImdbTitle = {
   title: "The Day After",
   rating: 7,
   genres: ["Drama", "Sci-Fi"],
-  keywords: ["nuclear war", "kansas"],
   titleType: "tvMovie",
   seasons: 4,
   episodes: 12,
@@ -282,7 +279,6 @@ const thrones: ImdbTitle = {
   title: "Game of Thrones",
   rating: 9.2,
   genres: ["Drama", "Fantasy"],
-  keywords: ["dragon", "throne"],
   titleType: "tvSeries",
   seasons: 8,
   episodes: 74,
@@ -316,7 +312,6 @@ const brothers: ImdbTitle = {
   title: "Band of Brothers",
   rating: 9.4,
   genres: ["Action", "Drama", "History", "War"],
-  keywords: ["world war ii", "easy company"],
   titleType: "tvMiniSeries",
   seasons: 1,
   episodes: 10,
@@ -351,7 +346,6 @@ it("processes queued works one at a time", async () => {
     title: "The Godfather",
     rating: 9.2,
     genres: ["Crime", "Drama"],
-    keywords: ["mafia"],
     titleType: "movie",
     seasons: null,
     episodes: null,
@@ -667,7 +661,6 @@ const ozymandias: ImdbTitle = {
   title: "Ozymandias",
   rating: 10,
   genres: ["Crime", "Drama", "Thriller"],
-  keywords: ["meth"],
   titleType: "tvEpisode",
   seasons: null,
   episodes: null,
@@ -678,7 +671,6 @@ const charlieBrown: ImdbTitle = {
   title: "A Charlie Brown Christmas",
   rating: 8.3,
   genres: ["Animation", "Comedy", "Family"],
-  keywords: ["christmas"],
   titleType: "tvSpecial",
   seasons: null,
   episodes: null,
@@ -689,7 +681,6 @@ const piper: ImdbTitle = {
   title: "Piper",
   rating: 8.3,
   genres: ["Animation", "Short", "Family"],
-  keywords: ["sandpiper"],
   titleType: "short",
   seasons: null,
   episodes: null,
@@ -700,7 +691,6 @@ const lemonade: ImdbTitle = {
   title: "Lemonade",
   rating: 7.8,
   genres: ["Music"],
-  keywords: ["beyonce"],
   titleType: "video",
   seasons: null,
   episodes: null,
