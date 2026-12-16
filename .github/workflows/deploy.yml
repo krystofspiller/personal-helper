@@ -28,7 +28,7 @@ jobs:
       url: ${{ steps.deploy.outputs.url }}
       build_url: ${{ steps.deploy.outputs.build_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Vercel CLI
         run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
