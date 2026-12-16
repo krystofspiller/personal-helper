@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
+    "@notionhq/client": "5.34.0",
     "@personal-helper/shared": "workspace:*",
     "@types/node": "26.6.11",
     "drizzle-orm": "0.45.4",

@@ -5,7 +5,11 @@ import { Hono } from "hono";
 import { basicAuth } from "hono/basic-auth";
 import { html } from "hono/html";
 import { z } from "zod";
-import type { Queue } from "./queue";
+import type { Imdb, ImdbTitle } from "./imdb";
+import type { AuditAdd, Queue, QueueItem } from "./queue";
+import type { WatchList } from "./watch-list";
+
+const sweepPath = "/sweep";
 
 const enqueueBody: z.ZodType<EnqueueRequest> = z.object({
   url: z.string(),
@@ -19,8 +23,30 @@ const imdbTitleUrl = z
   })
   .refine((value) => /\/title\/tt\d+(?:\/|$)/.test(new URL(value).pathname.toLowerCase()));
 
-export function createApp(deps: { queue: Queue; secret: string }) {
+const titleId = /\/title\/(tt\d+)(?:\/|$)/i;
+
+type Deps = {
+  queue: Queue;
+  secret: string;
+  imdb: Imdb;
+  watchList: WatchList;
+};
+
+export function createApp(deps: Deps) {
   const app = new Hono();
+  let chain = Promise.resolve();
+
+  function processWhenIdle() {
+    const run = chain.then(
+      () => processQueued(deps),
+      () => processQueued(deps),
+    );
+    chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   app.post(enqueuePath, async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -32,7 +58,18 @@ export function createApp(deps: { queue: Queue; secret: string }) {
       return c.json({ accepted: false } satisfies EnqueueResponse, 400);
     }
     await deps.queue.add(request.data.url);
+    void processWhenIdle().catch(() => undefined);
     return c.json({ accepted: true } satisfies EnqueueResponse);
+  });
+
+  app.post(sweepPath, async (c) => {
+    const header = c.req.header("authorization") ?? "";
+    const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+    if (!secretsMatch(token, deps.secret)) {
+      return c.text("", 401);
+    }
+    await processWhenIdle();
+    return c.text("", 200);
   });
 
   app.use(
@@ -46,13 +83,87 @@ export function createApp(deps: { queue: Queue; secret: string }) {
 
   app.get(logPath, async (c) => {
     const urls = await deps.queue.waiting();
-    return c.html(queuePage(urls));
+    const audit = await deps.queue.auditLog();
+    return c.html(queuePage(urls, audit));
   });
 
   return app;
 }
 
-function queuePage(urls: ReadonlyArray<string>) {
+async function processQueued(deps: Deps) {
+  const items = await deps.queue.pending();
+  for (const item of items) {
+    try {
+      await processItem(deps, item);
+    } catch {
+      // A failed read or write leaves the item queued and records no success.
+    }
+  }
+}
+
+async function processItem(deps: Deps, item: QueueItem) {
+  const id = imdbId(item.url);
+  if (id === null) {
+    return;
+  }
+  const title = await deps.imdb.title(id);
+  const notes = notesFor(title);
+  if (notes === null) {
+    return;
+  }
+  const existing = await deps.watchList.findByImdbId(title.id);
+  if (existing !== null) {
+    // A duplicate stays queued. Skip and note correction are a later ticket.
+    return;
+  }
+  const saved = await deps.watchList.add({
+    imdbId: title.id,
+    title: title.title,
+    rating: title.rating,
+    tags: title.genres,
+    notes,
+    body: item.url,
+  });
+  await deps.queue.recordAdd({
+    imdbId: saved.imdbId,
+    title: saved.title,
+    watchListUrl: saved.link,
+  });
+  await deps.queue.remove(item.id);
+}
+
+function notesFor(title: ImdbTitle) {
+  if (title.titleType === "movie" || title.titleType === "tvMovie") {
+    return "";
+  }
+  if (
+    (title.titleType === "tvSeries" || title.titleType === "tvMiniSeries") &&
+    title.seasons !== null &&
+    title.episodes !== null
+  ) {
+    return seriesNotes(title.seasons, title.episodes);
+  }
+  return null;
+}
+
+function seriesNotes(seasons: number, episodes: number) {
+  const seasonWord = seasons === 1 ? "season" : "seasons";
+  const episodeWord = episodes === 1 ? "episode" : "episodes";
+  return `${seasons} ${seasonWord}, ${episodes} ${episodeWord}`;
+}
+
+function imdbId(pageUrl: string) {
+  let pathname: string;
+  try {
+    pathname = new URL(pageUrl).pathname;
+  } catch {
+    return null;
+  }
+  const id = titleId.exec(pathname)?.[1];
+  return id === undefined ? null : id.toLowerCase();
+}
+
+function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditAdd>) {
   return html`<!DOCTYPE html>
     <html lang="en">
       <head>
@@ -63,6 +174,12 @@ function queuePage(urls: ReadonlyArray<string>) {
         <h1>Still waiting</h1>
         <ul>
           ${urls.map((url) => html`<li>${url}</li>`)}
+        </ul>
+        <h1>Audit log</h1>
+        <ul>
+          ${audit.map(
+            (entry) => html`<li>Added <a href="${entry.watchListUrl}">${entry.title}</a></li>`,
+          )}
         </ul>
       </body>
     </html>`;
