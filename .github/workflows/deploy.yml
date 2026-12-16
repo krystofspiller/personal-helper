@@ -37,14 +37,25 @@ jobs:
         id: deploy
         run: |
           set -euo pipefail
+          LOG=$(mktemp)
+          set +e
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            URL=$(vercel deploy --yes --prod)
+            vercel deploy --yes --prod >"$LOG" 2>&1
           else
-            URL=$(vercel deploy --yes)
+            vercel deploy --yes >"$LOG" 2>&1
           fi
-          INFO=$(vercel inspect "$URL" --json)
-          PREVIEW_URL=$(jq -r '.url | if startswith("http") then . else "https://\(.)" end' <<<"$INFO")
-          BUILD_URL=$(jq -r '"https://vercel.com/\(.contextName)/\(.name)/\(.id | sub("^dpl_"; ""))"' <<<"$INFO")
+          status=$?
+          set -e
+          cat "$LOG"
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          PREVIEW_URL=$(grep -Eo 'https://[a-zA-Z0-9.-]+\.vercel\.app' "$LOG" | tail -1)
+          BUILD_URL=$(grep -Eo 'https://vercel\.com/[a-zA-Z0-9._/-]+' "$LOG" | head -1)
+          if [ -z "$PREVIEW_URL" ] || [ -z "$BUILD_URL" ]; then
+            echo "Missing preview or build URL in vercel deploy output" >&2
+            exit 1
+          fi
           echo "url=${PREVIEW_URL}" >> "$GITHUB_OUTPUT"
           echo "build_url=${BUILD_URL}" >> "$GITHUB_OUTPUT"
           echo "Deployed to ${PREVIEW_URL}"
