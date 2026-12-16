@@ -114,10 +114,6 @@ async function processItem(deps: Deps, item: QueueItem) {
     await deps.queue.remove(item.id);
     return;
   }
-  const notes = notesFor(title);
-  if (notes === null) {
-    return;
-  }
   const existing = await deps.watchList.findByImdbId(title.id);
   if (existing !== null) {
     const oldText = existing.notes;
@@ -139,14 +135,16 @@ async function processItem(deps: Deps, item: QueueItem) {
       await deps.queue.remove(item.id);
       return;
     }
-    if (noteCountIsRight(title, existing.notes)) {
-      await deps.queue.recordSkip({
-        imdbId: existing.imdbId,
-        title: existing.title,
-        watchListUrl: existing.link,
-      });
-      await deps.queue.remove(item.id);
-    }
+    await deps.queue.recordSkip({
+      imdbId: existing.imdbId,
+      title: existing.title,
+      watchListUrl: existing.link,
+    });
+    await deps.queue.remove(item.id);
+    return;
+  }
+  const notes = notesFor(title);
+  if (notes === null) {
     return;
   }
   const saved = await deps.watchList.add({
@@ -198,14 +196,16 @@ function replacedSeriesCount(title: ImdbTitle, notes: string) {
   ) {
     return null;
   }
+  const phrase = seriesNotes(title.seasons, title.episodes);
   const found = seasonEpisodeCountIn(notes);
   if (found === null) {
-    return null;
+    const kept = notes.trim();
+    return kept.length === 0 ? phrase : `${kept} ${phrase}`;
   }
   if (found.seasons === title.seasons && found.episodes === title.episodes) {
     return null;
   }
-  return notes.replace(seasonEpisodeCount, seriesNotes(title.seasons, title.episodes));
+  return notes.replace(seasonEpisodeCount, phrase);
 }
 
 function removedMovieCount(title: ImdbTitle, notes: string) {
@@ -216,28 +216,6 @@ function removedMovieCount(title: ImdbTitle, notes: string) {
     return null;
   }
   return notes.replace(seasonEpisodeCount, "").trim();
-}
-
-function noteCountIsRight(title: ImdbTitle, notes: string) {
-  if (title.titleType === "movie" || title.titleType === "tvMovie") {
-    return seasonEpisodeCountIn(notes) === null;
-  }
-  return seriesCountIsRight(title, notes);
-}
-
-function seriesCountIsRight(title: ImdbTitle, notes: string) {
-  if (
-    (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
-    title.seasons === null ||
-    title.episodes === null
-  ) {
-    return false;
-  }
-  const found = seasonEpisodeCountIn(notes);
-  if (found === null) {
-    return false;
-  }
-  return found.seasons === title.seasons && found.episodes === title.episodes;
 }
 
 function seasonEpisodeCountIn(notes: string) {

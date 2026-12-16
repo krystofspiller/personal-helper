@@ -492,6 +492,105 @@ it("replaces a wrong series count, keeps the rest of the note, and records the c
   expect(audit).toContain(newThronesNotes);
 });
 
+it("corrects a duplicate series whose note has no season and episode count, and the page leaves the queue", async () => {
+  const oldNotes = "Loved the pilot.";
+  const newNotes = "Loved the pilot. 1 season, 10 episodes";
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes: oldNotes,
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list, review } = processor({ tt0185906: brothers }, { tt0185906: brothersLink });
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newNotes }]);
+  expect(review.corrections).toEqual([
+    { oldText: oldNotes, newText: newNotes, watchListUrl: brothersLink },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(brothersUrl);
+  expect(audit).toContain("Note correction");
+  expect(audit).toContain(`href="${brothersLink}"`);
+  expect(audit).toContain(oldNotes);
+  expect(audit).toContain(newNotes);
+});
+
+it("corrects a duplicate series whose note count cannot be read, and the page leaves the queue", async () => {
+  const oldNotes = "about eight seasons";
+  const newNotes = "about eight seasons 1 season, 10 episodes";
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes: oldNotes,
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list, review } = processor({ tt0185906: brothers }, { tt0185906: brothersLink });
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newNotes }]);
+  expect(review.corrections).toEqual([
+    { oldText: oldNotes, newText: newNotes, watchListUrl: brothersLink },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(brothersUrl);
+  expect(section(html, "Audit log")).toContain("Note correction");
+});
+
+it("skips a duplicate series when IMDb has no season or episode count, and the page leaves the queue", async () => {
+  const notes = "Loved the pilot. 6 seasons, 70 episodes";
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes,
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list, review } = processor(
+    { tt0185906: { ...brothers, seasons: 1, episodes: null } },
+    { tt0185906: brothersLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([kept]);
+  expect(review.corrections).toEqual([]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(brothersUrl);
+  expect(audit).toContain("Skipped");
+  expect(audit).toContain(`href="${brothersLink}"`);
+  expect(audit).not.toContain("Note correction");
+});
+
 it("saves a corrected note before the review page records it", async () => {
   const kept: WatchListEntry = {
     imdbId: "tt0944947",
