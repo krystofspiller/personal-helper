@@ -29,50 +29,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.29.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-          cache: pnpm
-
       - name: Install Vercel CLI
         run: npm install --global "vercel@${VERCEL_CLI_VERSION}"
 
-      - name: Resolve environment
-        id: meta
+      - name: Deploy
+        id: deploy
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
-            echo "environment=production" >> "$GITHUB_OUTPUT"
-            echo "prod_flag=--prod" >> "$GITHUB_OUTPUT"
+            URL=$(vercel deploy --yes --prod)
           else
-            echo "environment=preview" >> "$GITHUB_OUTPUT"
-            echo "prod_flag=" >> "$GITHUB_OUTPUT"
+            URL=$(vercel deploy --yes)
           fi
-
-      - name: Pull Vercel environment
-        run: vercel pull --yes --environment="${{ steps.meta.outputs.environment }}"
-
-      - name: Build
-        env:
-          PROD_FLAG: ${{ steps.meta.outputs.prod_flag }}
-          ENABLE_EXPERIMENTAL_COREPACK: 1
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC2086
-          vercel build ${PROD_FLAG}
-
-      - name: Deploy
-        id: deploy
-        env:
-          PROD_FLAG: ${{ steps.meta.outputs.prod_flag }}
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC2086
-          URL=$(vercel deploy --prebuilt ${PROD_FLAG})
           echo "url=${URL}" >> "$GITHUB_OUTPUT"
           echo "Deployed to ${URL}"
 
