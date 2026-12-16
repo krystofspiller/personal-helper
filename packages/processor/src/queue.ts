@@ -14,9 +14,14 @@ export type AuditNoteCorrection = AuditAdd & {
   newText: string;
 };
 
+export type AuditNotAWork = {
+  imdbId: string;
+};
+
 export type AuditEntry =
   | (AuditAdd & { outcome: "add" | "skip" })
-  | (AuditNoteCorrection & { outcome: "note-correction" });
+  | (AuditNoteCorrection & { outcome: "note-correction" })
+  | (AuditNotAWork & { outcome: "not-a-work" });
 
 export type Queue = {
   add(url: string): Promise<void>;
@@ -26,6 +31,7 @@ export type Queue = {
   recordAdd(entry: AuditAdd): Promise<void>;
   recordSkip(entry: AuditAdd): Promise<void>;
   recordNoteCorrection(entry: AuditNoteCorrection): Promise<void>;
-  /** Newest entry first. */
+  recordNotAWork(entry: AuditNotAWork): Promise<void>;
+  /** Newest outcome first. */
   auditLog(): Promise<ReadonlyArray<AuditEntry>>;
 };

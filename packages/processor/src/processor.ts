@@ -64,7 +64,7 @@ export function createApp(deps: Deps) {
     return c.json({ accepted: true } satisfies EnqueueResponse);
   });
 
-  app.post(sweepPath, async (c) => {
+  app.on(["POST", "GET"], sweepPath, async (c) => {
     const header = c.req.header("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
     if (!secretsMatch(token, deps.secret)) {
@@ -109,6 +109,11 @@ async function processItem(deps: Deps, item: QueueItem) {
     return;
   }
   const title = await deps.imdb.title(id);
+  if (isNotAWork(title.titleType)) {
+    await deps.queue.recordNotAWork({ imdbId: title.id });
+    await deps.queue.remove(item.id);
+    return;
+  }
   const notes = notesFor(title);
   if (notes === null) {
     return;
@@ -158,6 +163,15 @@ async function processItem(deps: Deps, item: QueueItem) {
     watchListUrl: saved.link,
   });
   await deps.queue.remove(item.id);
+}
+
+function isNotAWork(titleType: string) {
+  return (
+    titleType === "tvEpisode" ||
+    titleType === "tvSpecial" ||
+    titleType === "short" ||
+    titleType === "video"
+  );
 }
 
 function notesFor(title: ImdbTitle) {
@@ -274,6 +288,9 @@ function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>
 }
 
 function auditItem(entry: AuditEntry) {
+  if (entry.outcome === "not-a-work") {
+    return html`<li>Not a work ${entry.imdbId}</li>`;
+  }
   if (entry.outcome === "note-correction") {
     return html`<li>
       Note correction <a href="${entry.watchListUrl}">${entry.title}</a> ${entry.oldText}

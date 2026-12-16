@@ -34,6 +34,9 @@ function memoryQueue() {
     async recordNoteCorrection() {
       return undefined;
     },
+    async recordNotAWork() {
+      return undefined;
+    },
     async auditLog() {
       return [];
     },

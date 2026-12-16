@@ -1,7 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
-import type { AuditAdd, AuditEntry, AuditNoteCorrection, Queue } from "./queue";
+import type { AuditAdd, AuditEntry, AuditNoteCorrection, AuditNotAWork, Queue } from "./queue";
 import { auditEntries, queueItems } from "./schema";
 
 export function neonQueue(databaseUrl: string): Queue {
@@ -102,6 +102,15 @@ export function neonQueue(databaseUrl: string): Queue {
     async recordNoteCorrection(entry: AuditNoteCorrection) {
       await record("note-correction", entry);
     },
+    async recordNotAWork(entry: AuditNotAWork) {
+      await ensureTables();
+      await client().database.insert(auditEntries).values({
+        outcome: "not-a-work",
+        imdbId: entry.imdbId,
+        title: "",
+        watchListUrl: "",
+      });
+    },
     async auditLog() {
       await ensureTables();
       const rows = await client()
@@ -140,6 +149,9 @@ function toAuditEntry(row: {
       oldText: row.oldText,
       newText: row.newText,
     };
+  }
+  if (row.outcome === "not-a-work") {
+    return { outcome: "not-a-work", imdbId: row.imdbId };
   }
   if (row.outcome === "add" || row.outcome === "skip") {
     return {

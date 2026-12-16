@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { EnqueueRequest } from "@personal-helper/shared";
 import { expect, it } from "vitest";
+import { z } from "zod";
 import { createApp } from "../src/processor";
 
 const secret = "shared-secret";
@@ -44,6 +47,7 @@ function memoryQueue() {
         oldText: string;
         newText: string;
       }
+    | { outcome: "not-a-work"; imdbId: string }
   > = [];
   let nextId = 1;
   return {
@@ -77,6 +81,9 @@ function memoryQueue() {
       newText: string;
     }) {
       audit.unshift({ ...entry, outcome: "note-correction" });
+    },
+    async recordNotAWork(entry: { imdbId: string }) {
+      audit.unshift({ outcome: "not-a-work", imdbId: entry.imdbId });
     },
     async auditLog() {
       return audit;
@@ -650,6 +657,237 @@ it("finishes a retry after a series create as a skip and does not add the work t
   expect(audit).toContain(`href="${thronesLink}"`);
 });
 
+const ozymandiasUrl = "https://www.imdb.com/title/tt2301451/";
+const charlieBrownUrl = "https://www.imdb.com/title/tt0059026/";
+const piperUrl = "https://www.imdb.com/title/tt5164438/";
+const lemonadeUrl = "https://www.imdb.com/title/tt5666312/";
+
+const ozymandias: ImdbTitle = {
+  id: "tt2301451",
+  title: "Ozymandias",
+  rating: 10,
+  genres: ["Crime", "Drama", "Thriller"],
+  keywords: ["meth"],
+  titleType: "tvEpisode",
+  seasons: null,
+  episodes: null,
+};
+
+const charlieBrown: ImdbTitle = {
+  id: "tt0059026",
+  title: "A Charlie Brown Christmas",
+  rating: 8.3,
+  genres: ["Animation", "Comedy", "Family"],
+  keywords: ["christmas"],
+  titleType: "tvSpecial",
+  seasons: null,
+  episodes: null,
+};
+
+const piper: ImdbTitle = {
+  id: "tt5164438",
+  title: "Piper",
+  rating: 8.3,
+  genres: ["Animation", "Short", "Family"],
+  keywords: ["sandpiper"],
+  titleType: "short",
+  seasons: null,
+  episodes: null,
+};
+
+const lemonade: ImdbTitle = {
+  id: "tt5666312",
+  title: "Lemonade",
+  rating: 7.8,
+  genres: ["Music"],
+  keywords: ["beyonce"],
+  titleType: "video",
+  seasons: null,
+  episodes: null,
+};
+
+it("records an episode, a special, a short, or a video as not a work and creates no watch list entry", async () => {
+  const pages = [
+    { url: ozymandiasUrl, title: ozymandias },
+    { url: charlieBrownUrl, title: charlieBrown },
+    { url: piperUrl, title: piper },
+    { url: lemonadeUrl, title: lemonade },
+  ];
+  const titles = Object.fromEntries(pages.map((page) => [page.title.id, page.title]));
+  const { app, list } = processor(titles, {});
+
+  for (const page of pages) {
+    expect(
+      (await postEnqueue(app, { url: page.url, secret } satisfies EnqueueRequest)).status,
+    ).toBe(200);
+  }
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  for (const page of pages) {
+    expect(waiting).not.toContain(page.url);
+    expect(audit).toContain(`Not a work ${page.title.id}`);
+  }
+  expect(audit).not.toContain("href=");
+  expect(audit.match(/Not a work/g)).toHaveLength(4);
+
+  const newest = audit.indexOf(lemonade.id);
+  const earlier = audit.indexOf(ozymandias.id);
+  expect(newest).toBeGreaterThan(-1);
+  expect(earlier).toBeGreaterThan(newest);
+});
+
+it("leaves the page queued when the IMDb read fails, then adds it on a later sweep", async () => {
+  let readable = false;
+  const list = watchList({ tt0111161: shawshankLink });
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: {
+      async title(id: string) {
+        if (!readable) {
+          throw new Error("IMDb read failed");
+        }
+        if (id !== shawshank.id) {
+          throw new Error(`IMDb has no title ${id}`);
+        }
+        return shawshank;
+      },
+    },
+    watchList: list,
+    reviewPage: reviewPage(),
+  });
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([]);
+  let html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).toContain(shawshankUrl);
+  const failedAudit = section(html, "Audit log");
+  expect(failedAudit).not.toContain("Added");
+  expect(failedAudit).not.toContain("Not a work");
+  expect(failedAudit).not.toContain(shawshankLink);
+
+  readable = true;
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries.map((entry) => entry.imdbId)).toEqual(["tt0111161"]);
+  html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(shawshankUrl);
+  expect(section(html, "Audit log")).toContain(`href="${shawshankLink}"`);
+});
+
+it("leaves the page queued when the watch list write fails, then adds it on a later sweep", async () => {
+  let writable = false;
+  const entries: Array<WatchListEntry> = [];
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: imdb({ tt0111161: shawshank }),
+    watchList: {
+      async findByImdbId(imdbId: string) {
+        return entries.find((entry) => entry.imdbId === imdbId) ?? null;
+      },
+      async add(entry: Omit<WatchListEntry, "link">) {
+        if (!writable) {
+          throw new Error("Notion write failed");
+        }
+        const saved = { ...entry, link: shawshankLink };
+        entries.push(saved);
+        return saved;
+      },
+      async updateNotes() {
+        throw new Error("notes were updated");
+      },
+    },
+    reviewPage: reviewPage(),
+  });
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(entries).toEqual([]);
+  let html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).toContain(shawshankUrl);
+  const failedAudit = section(html, "Audit log");
+  expect(failedAudit).not.toContain("Added");
+  expect(failedAudit).not.toContain("Not a work");
+  expect(failedAudit).not.toContain(shawshankLink);
+
+  writable = true;
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(entries.map((entry) => entry.imdbId)).toEqual(["tt0111161"]);
+  html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(shawshankUrl);
+  expect(section(html, "Audit log")).toContain(`href="${shawshankLink}"`);
+});
+
+it("runs the sweep when the hosted daily cron calls GET /sweep", async () => {
+  let readable = false;
+  const list = watchList({});
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: {
+      async title(id: string) {
+        if (!readable) {
+          throw new Error("IMDb read failed");
+        }
+        if (id !== ozymandias.id) {
+          throw new Error(`IMDb has no title ${id}`);
+        }
+        return ozymandias;
+      },
+    },
+    watchList: list,
+    reviewPage: reviewPage(),
+  });
+
+  expect(
+    (await postEnqueue(app, { url: ozymandiasUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+  expect(section(await (await readLog(app)).text(), "Still waiting", "Audit log")).toContain(
+    ozymandiasUrl,
+  );
+
+  readable = true;
+  const sweep = await app.request("/sweep", {
+    method: "GET",
+    headers: { authorization: `Bearer ${secret}` },
+  });
+  expect(sweep.status).toBe(200);
+  expect(list.entries).toEqual([]);
+
+  const html = await (await readLog(app)).text();
+  expect(section(html, "Still waiting", "Audit log")).not.toContain(ozymandiasUrl);
+  expect(section(html, "Audit log")).toContain("Not a work tt2301451");
+  expect(section(html, "Audit log")).not.toContain("href=");
+});
+
+const hostedCron = z.object({
+  path: z.string(),
+  schedule: z.string(),
+});
+
+it("schedules the sweep once a day on the hosted processor", () => {
+  const config = z
+    .object({ crons: z.array(hostedCron) })
+    .parse(JSON.parse(readFileSync(join(import.meta.dirname, "../vercel.json"), "utf8")));
+
+  expect(config.crons).toEqual([{ path: "/sweep", schedule: "0 8 * * *" }]);
+});
+
 it("rejects a sweep without the shared secret", async () => {
   const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
 
@@ -661,5 +899,14 @@ it("rejects a sweep without the shared secret", async () => {
     headers: { authorization: "Bearer wrong-secret" },
   });
   expect(wrong.status).toBe(401);
+
+  const cronMissing = await app.request("/sweep", { method: "GET" });
+  expect(cronMissing.status).toBe(401);
+
+  const cronWrong = await app.request("/sweep", {
+    method: "GET",
+    headers: { authorization: "Bearer wrong-secret" },
+  });
+  expect(cronWrong.status).toBe(401);
   expect(list.entries).toEqual([]);
 });
