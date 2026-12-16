@@ -28,6 +28,9 @@ function memoryQueue() {
     async recordAdd() {
       return undefined;
     },
+    async recordNotAWork() {
+      return undefined;
+    },
     async auditLog() {
       return [];
     },

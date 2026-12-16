@@ -6,7 +6,7 @@ import { basicAuth } from "hono/basic-auth";
 import { html } from "hono/html";
 import { z } from "zod";
 import type { Imdb, ImdbTitle } from "./imdb";
-import type { AuditAdd, Queue, QueueItem } from "./queue";
+import type { AuditEntry, Queue, QueueItem } from "./queue";
 import type { WatchList } from "./watch-list";
 
 const sweepPath = "/sweep";
@@ -62,7 +62,7 @@ export function createApp(deps: Deps) {
     return c.json({ accepted: true } satisfies EnqueueResponse);
   });
 
-  app.post(sweepPath, async (c) => {
+  app.on(["POST", "GET"], sweepPath, async (c) => {
     const header = c.req.header("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
     if (!secretsMatch(token, deps.secret)) {
@@ -107,6 +107,11 @@ async function processItem(deps: Deps, item: QueueItem) {
     return;
   }
   const title = await deps.imdb.title(id);
+  if (isNotAWork(title.titleType)) {
+    await deps.queue.recordNotAWork({ imdbId: title.id });
+    await deps.queue.remove(item.id);
+    return;
+  }
   const notes = notesFor(title);
   if (notes === null) {
     return;
@@ -130,6 +135,15 @@ async function processItem(deps: Deps, item: QueueItem) {
     watchListUrl: saved.link,
   });
   await deps.queue.remove(item.id);
+}
+
+function isNotAWork(titleType: string) {
+  return (
+    titleType === "tvEpisode" ||
+    titleType === "tvSpecial" ||
+    titleType === "short" ||
+    titleType === "video"
+  );
 }
 
 function notesFor(title: ImdbTitle) {
@@ -163,7 +177,7 @@ function imdbId(pageUrl: string) {
   return id === undefined ? null : id.toLowerCase();
 }
 
-function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditAdd>) {
+function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>) {
   return html`<!DOCTYPE html>
     <html lang="en">
       <head>
@@ -177,8 +191,10 @@ function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditAdd>) 
         </ul>
         <h1>Audit log</h1>
         <ul>
-          ${audit.map(
-            (entry) => html`<li>Added <a href="${entry.watchListUrl}">${entry.title}</a></li>`,
+          ${audit.map((entry) =>
+            entry.outcome === "not-a-work"
+              ? html`<li>Not a work ${entry.imdbId}</li>`
+              : html`<li>Added <a href="${entry.watchListUrl}">${entry.title}</a></li>`,
           )}
         </ul>
       </body>
