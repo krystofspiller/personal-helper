@@ -8,7 +8,6 @@ blockExoticSubdeps: true
 # - hono@5.0.2 (after 2026-12-19)
 # - knip@6.56.0 (after 2026-12-20)
 # - postcss@8.5.35 (after 2026-12-18)
-# - pnpm@12.29.0 / @pnpm/* (after 2026-12-17)
 minimumReleaseAgeExclude:
   - "@cloudflare/oxlint-config@0.3.0"
   - "@nkzw/oxlint-config@4.2.1"
@@ -18,8 +17,6 @@ minimumReleaseAgeExclude:
   - "hono@5.0.2"
   - "knip@6.56.0"
   - "postcss@8.5.35"
-  - "pnpm@12.29.0"
-  - "@pnpm/*"
 
 packages:
   - "packages/*"
