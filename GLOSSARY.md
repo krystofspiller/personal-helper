@@ -49,7 +49,7 @@ The page where a **note correction** is kept for the user to look at.
 _Avoid_: audit log, digest
 
 **Audit log**:
-The record of what **processing** or **resolution** did with a queued page: created a **watch list** entry, created a **digest item**, skipped a **duplicate**, or made a **note correction**.
+The record of what **processing** or **resolution** did with a queued page: created a **watch list** entry, created a **digest item**, skipped a **duplicate**, made a **note correction**, or recorded that the page is not a **work**.
 _Avoid_: history, activity
 
 **Log**:

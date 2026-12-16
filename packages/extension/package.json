@@ -1,0 +1,40 @@
+{
+  "name": "@personal-helper/extension",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "pack:crx": "sh scripts/pack-crx.sh",
+    "typecheck": "wxt prepare && tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@personal-helper/shared": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
+  },
+  "engines": {
+    "node": "26.x"
+  },
+  "knip": {
+    "entry": [
+      "entrypoints/**/*.{ts,html}",
+      "wxt.config.ts",
+      "vitest.config.ts",
+      "test/**/*.ts"
+    ],
+    "project": [
+      "src/**/*.ts",
+      "entrypoints/**/*.ts",
+      "test/**/*.ts",
+      "wxt.config.ts",
+      "vitest.config.ts"
+    ]
+  }
+}

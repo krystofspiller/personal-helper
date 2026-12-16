@@ -1,8 +1,12 @@
 node_modules
 dist
+.output
+.wxt
 .env
 .env.*
 .vercel
 *.tsbuildinfo
+*.pem
+*.crx
 .env*
 !.env.example
