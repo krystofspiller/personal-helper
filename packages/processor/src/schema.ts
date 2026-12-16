@@ -5,3 +5,12 @@ export const queueItems = pgTable("queue_items", {
   url: text("url").notNull(),
   enqueuedAt: timestamp("enqueued_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const auditEntries = pgTable("audit_log", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  outcome: text("outcome").notNull(),
+  imdbId: text("imdb_id").notNull(),
+  title: text("title").notNull(),
+  watchListUrl: text("watch_list_url").notNull(),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+});

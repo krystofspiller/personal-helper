@@ -215,6 +215,9 @@ importers:
       '@neondatabase/serverless':
         specifier: 1.2.2
         version: 1.2.2
+      '@notionhq/client':
+        specifier: 5.34.0
+        version: 5.34.0
       '@personal-helper/shared':
         specifier: workspace:*
         version: link:../shared
@@ -315,6 +318,10 @@ packages:
         optional: true
       vite-plus:
         optional: true
+
+  '@notionhq/client@5.34.0':
+    resolution: {integrity: sha512-kNDZ6QAW13Lh0i44O5HKA4IqJR78zt/aQy/hf+8qlkPyeiHqVdEiLyxLbeyycCONZYH7swNxqDx8h7xwtToNaQ==}
+    engines: {node: '>=22'}
 
   '@oxc-parser/binding-android-arm-eabi@0.162.0':
     resolution: {integrity: sha512-zQPzW27l3cG4C35bgQRErvfJnpeeO3A0Aj8raXQMH7619SS+Wjlg+m3hB2QQXGPrGP+ea3ZyAI9YLwXcwP3aBA==}
@@ -1640,6 +1647,8 @@ snapshots:
       tsrs: 7.1.0-rc.3
     transitivePeerDependencies:
       - eslint
+
+  '@notionhq/client@5.34.0': {}
 
   '@oxc-parser/binding-android-arm-eabi@0.162.0':
     optional: true

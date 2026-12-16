@@ -1,0 +1,357 @@
+import type { EnqueueRequest } from "@personal-helper/shared";
+import { expect, it } from "vitest";
+import { createApp } from "../src/processor";
+
+const secret = "shared-secret";
+const shawshankUrl = "https://www.imdb.com/title/tt0111161/";
+const shawshankLink = "https://www.notion.so/shawshank";
+
+type ImdbTitle = {
+  id: string;
+  title: string;
+  rating: number | null;
+  genres: ReadonlyArray<string>;
+  keywords: ReadonlyArray<string>;
+  titleType: string;
+  seasons: number | null;
+  episodes: number | null;
+};
+
+type WatchListEntry = {
+  imdbId: string;
+  title: string;
+  rating: number | null;
+  tags: ReadonlyArray<string>;
+  notes: string;
+  body: string;
+  link: string;
+};
+
+function memoryQueue() {
+  const items: Array<{ id: number; url: string }> = [];
+  const audit: Array<{ imdbId: string; title: string; watchListUrl: string }> = [];
+  let nextId = 1;
+  return {
+    async add(url: string) {
+      items.push({ id: nextId, url });
+      nextId += 1;
+    },
+    async waiting() {
+      return items.map((item) => item.url);
+    },
+    async pending() {
+      return items.map((item) => ({ id: item.id, url: item.url }));
+    },
+    async remove(id: number) {
+      const index = items.findIndex((item) => item.id === id);
+      if (index >= 0) {
+        items.splice(index, 1);
+      }
+    },
+    async recordAdd(entry: { imdbId: string; title: string; watchListUrl: string }) {
+      audit.unshift(entry);
+    },
+    async auditLog() {
+      return audit;
+    },
+  };
+}
+
+function watchList(links: Readonly<Record<string, string>>) {
+  const entries: Array<WatchListEntry> = [];
+  return {
+    entries,
+    async findByImdbId(imdbId: string) {
+      return entries.find((entry) => entry.imdbId === imdbId) ?? null;
+    },
+    async add(entry: Omit<WatchListEntry, "link">) {
+      const link = links[entry.imdbId];
+      if (link === undefined) {
+        throw new Error(`no watch list link for ${entry.imdbId}`);
+      }
+      const saved = { ...entry, link };
+      entries.push(saved);
+      return saved;
+    },
+  };
+}
+
+function imdb(titles: Readonly<Record<string, ImdbTitle>>) {
+  return {
+    async title(id: string) {
+      const found = titles[id];
+      if (found === undefined) {
+        throw new Error(`IMDb has no title ${id}`);
+      }
+      return found;
+    },
+  };
+}
+
+function processor(
+  titles: Readonly<Record<string, ImdbTitle>>,
+  links: Readonly<Record<string, string>>,
+  queue = memoryQueue(),
+) {
+  const list = watchList(links);
+  const app = createApp({
+    queue,
+    secret,
+    imdb: imdb(titles),
+    watchList: list,
+  });
+  return { app, list };
+}
+
+function basic(password: string) {
+  return `Basic ${Buffer.from(`log:${password}`).toString("base64")}`;
+}
+
+function postEnqueue(app: ReturnType<typeof createApp>, body: unknown) {
+  return app.request("/enqueue", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function postSweep(app: ReturnType<typeof createApp>) {
+  return app.request("/sweep", {
+    method: "POST",
+    headers: { authorization: `Bearer ${secret}` },
+  });
+}
+
+function readLog(app: ReturnType<typeof createApp>, password = secret) {
+  return app.request("/log", { headers: { authorization: basic(password) } });
+}
+
+function section(html: string, start: string, end?: string) {
+  const from = html.indexOf(start);
+  expect(from).toBeGreaterThan(-1);
+  const to = end === undefined ? html.length : html.indexOf(end, from + start.length);
+  return html.slice(from, to === -1 ? html.length : to);
+}
+
+const shawshank: ImdbTitle = {
+  id: "tt0111161",
+  title: "The Shawshank Redemption",
+  rating: 9.3,
+  genres: ["Drama", "Crime"],
+  keywords: ["prison", "wrongful imprisonment"],
+  titleType: "movie",
+  seasons: 2,
+  episodes: 20,
+};
+
+it("adds The Shawshank Redemption to the watch list when its IMDb id is absent", async () => {
+  const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
+
+  const response = await postEnqueue(app, {
+    url: shawshankUrl,
+    secret,
+  } satisfies EnqueueRequest);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ accepted: true });
+
+  const sweep = await postSweep(app);
+  expect(sweep.status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0111161",
+      title: "The Shawshank Redemption",
+      rating: 9.3,
+      tags: ["Drama", "Crime"],
+      notes: "",
+      body: shawshankUrl,
+      link: shawshankLink,
+    },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(shawshankUrl);
+  expect(audit).toContain("Added");
+  expect(audit).toContain(`href="${shawshankLink}"`);
+});
+
+const dayAfterUrl = "https://www.imdb.com/title/tt0085404/";
+const dayAfterLink = "https://www.notion.so/the-day-after";
+const dayAfter: ImdbTitle = {
+  id: "tt0085404",
+  title: "The Day After",
+  rating: 7,
+  genres: ["Drama", "Sci-Fi"],
+  keywords: ["nuclear war", "kansas"],
+  titleType: "tvMovie",
+  seasons: 4,
+  episodes: 12,
+};
+
+it("adds a television movie without a season or episode count", async () => {
+  const { app, list } = processor({ tt0085404: dayAfter }, { tt0085404: dayAfterLink });
+
+  expect(
+    (await postEnqueue(app, { url: dayAfterUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0085404",
+      title: "The Day After",
+      rating: 7,
+      tags: ["Drama", "Sci-Fi"],
+      notes: "",
+      body: dayAfterUrl,
+      link: dayAfterLink,
+    },
+  ]);
+});
+
+const thronesUrl = "https://www.imdb.com/title/tt0944947/";
+const thronesLink = "https://www.notion.so/game-of-thrones";
+const thrones: ImdbTitle = {
+  id: "tt0944947",
+  title: "Game of Thrones",
+  rating: 9.2,
+  genres: ["Drama", "Fantasy"],
+  keywords: ["dragon", "throne"],
+  titleType: "tvSeries",
+  seasons: 8,
+  episodes: 74,
+};
+
+it("adds a series with the season count and the episode count in Notes", async () => {
+  const { app, list } = processor({ tt0944947: thrones }, { tt0944947: thronesLink });
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0944947",
+      title: "Game of Thrones",
+      rating: 9.2,
+      tags: ["Drama", "Fantasy"],
+      notes: "8 seasons, 74 episodes",
+      body: thronesUrl,
+      link: thronesLink,
+    },
+  ]);
+});
+
+const brothersUrl = "https://www.imdb.com/title/tt0185906/";
+const brothersLink = "https://www.notion.so/band-of-brothers";
+const brothers: ImdbTitle = {
+  id: "tt0185906",
+  title: "Band of Brothers",
+  rating: 9.4,
+  genres: ["Action", "Drama", "History", "War"],
+  keywords: ["world war ii", "easy company"],
+  titleType: "tvMiniSeries",
+  seasons: 1,
+  episodes: 10,
+};
+
+it("adds a mini-series with the season count and the episode count in Notes", async () => {
+  const { app, list } = processor({ tt0185906: brothers }, { tt0185906: brothersLink });
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0185906",
+      title: "Band of Brothers",
+      rating: 9.4,
+      tags: ["Action", "Drama", "History", "War"],
+      notes: "1 season, 10 episodes",
+      body: brothersUrl,
+      link: brothersLink,
+    },
+  ]);
+});
+
+it("processes queued works one at a time", async () => {
+  const godfatherUrl = "https://www.imdb.com/title/tt0068646/";
+  const godfatherLink = "https://www.notion.so/godfather";
+  const godfather: ImdbTitle = {
+    id: "tt0068646",
+    title: "The Godfather",
+    rating: 9.2,
+    genres: ["Crime", "Drama"],
+    keywords: ["mafia"],
+    titleType: "movie",
+    seasons: null,
+    episodes: null,
+  };
+  const titles: Record<string, ImdbTitle> = {
+    tt0068646: godfather,
+    tt0111161: shawshank,
+  };
+  let active = 0;
+  let maxActive = 0;
+  const list = watchList({
+    tt0068646: godfatherLink,
+    tt0111161: shawshankLink,
+  });
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: {
+      async title(id: string) {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+        active -= 1;
+        const found = titles[id];
+        if (found === undefined) {
+          throw new Error(`IMDb has no title ${id}`);
+        }
+        return found;
+      },
+    },
+    watchList: list,
+  });
+
+  expect(
+    (await postEnqueue(app, { url: godfatherUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(maxActive).toBe(1);
+  expect(list.entries.map((entry) => entry.imdbId)).toEqual(["tt0068646", "tt0111161"]);
+
+  const audit = section(await (await readLog(app)).text(), "Audit log");
+  const newest = audit.indexOf(shawshankLink);
+  const earlier = audit.indexOf(godfatherLink);
+  expect(newest).toBeGreaterThan(-1);
+  expect(earlier).toBeGreaterThan(newest);
+});
+
+it("rejects a sweep without the shared secret", async () => {
+  const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
+
+  const missing = await app.request("/sweep", { method: "POST" });
+  expect(missing.status).toBe(401);
+
+  const wrong = await app.request("/sweep", {
+    method: "POST",
+    headers: { authorization: "Bearer wrong-secret" },
+  });
+  expect(wrong.status).toBe(401);
+  expect(list.entries).toEqual([]);
+});
