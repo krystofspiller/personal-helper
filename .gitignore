@@ -6,5 +6,7 @@ dist
 .env.*
 .vercel
 *.tsbuildinfo
+*.pem
+*.crx
 .env*
 !.env.example

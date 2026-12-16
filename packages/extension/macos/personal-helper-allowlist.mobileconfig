@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadContent</key>
+      <dict>
+        <key>com.google.Chrome</key>
+        <dict>
+          <key>Forced</key>
+          <array>
+            <dict>
+              <key>mcx_preference_settings</key>
+              <dict>
+                <key>ExtensionInstallAllowlist</key>
+                <array>
+                  <string>gldbgdnfgfcmgkdholgkbjegkmbcpoom</string>
+                </array>
+              </dict>
+            </dict>
+          </array>
+        </dict>
+      </dict>
+      <key>PayloadDisplayName</key>
+      <string>Personal helper (Chrome)</string>
+      <key>PayloadIdentifier</key>
+      <string>com.personal-helper.extension-allowlist.chrome</string>
+      <key>PayloadType</key>
+      <string>com.apple.ManagedClient.preferences</string>
+      <key>PayloadUUID</key>
+      <string>14CC90F6-28A2-4A99-9095-A7BD88DBC863</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+    <dict>
+      <key>PayloadContent</key>
+      <dict>
+        <key>com.microsoft.Edge</key>
+        <dict>
+          <key>Forced</key>
+          <array>
+            <dict>
+              <key>mcx_preference_settings</key>
+              <dict>
+                <key>ExtensionInstallAllowlist</key>
+                <array>
+                  <string>gldbgdnfgfcmgkdholgkbjegkmbcpoom</string>
+                </array>
+              </dict>
+            </dict>
+          </array>
+        </dict>
+      </dict>
+      <key>PayloadDisplayName</key>
+      <string>Personal helper (Edge)</string>
+      <key>PayloadIdentifier</key>
+      <string>com.personal-helper.extension-allowlist.edge</string>
+      <key>PayloadType</key>
+      <string>com.apple.ManagedClient.preferences</string>
+      <key>PayloadUUID</key>
+      <string>288CC9AE-441D-4E26-842C-D617E57EFAFB</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+    <dict>
+      <key>PayloadContent</key>
+      <dict>
+        <key>com.brave.Browser</key>
+        <dict>
+          <key>Forced</key>
+          <array>
+            <dict>
+              <key>mcx_preference_settings</key>
+              <dict>
+                <key>ExtensionInstallAllowlist</key>
+                <array>
+                  <string>gldbgdnfgfcmgkdholgkbjegkmbcpoom</string>
+                </array>
+              </dict>
+            </dict>
+          </array>
+        </dict>
+      </dict>
+      <key>PayloadDisplayName</key>
+      <string>Personal helper (Brave)</string>
+      <key>PayloadIdentifier</key>
+      <string>com.personal-helper.extension-allowlist.brave</string>
+      <key>PayloadType</key>
+      <string>com.apple.ManagedClient.preferences</string>
+      <key>PayloadUUID</key>
+      <string>2C8BD9F4-8452-4BFF-AA90-23AC316AE5B7</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+  </array>
+  <key>PayloadDescription</key>
+  <string>Allows Chrome, Edge, and Brave to install the personal-helper extension.</string>
+  <key>PayloadDisplayName</key>
+  <string>Personal helper extension</string>
+  <key>PayloadIdentifier</key>
+  <string>com.personal-helper.extension-allowlist</string>
+  <key>PayloadRemovalDisallowed</key>
+  <false/>
+  <key>PayloadScope</key>
+  <string>System</string>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>44E88E7A-1234-452C-AF06-C7E3612B39A2</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>
