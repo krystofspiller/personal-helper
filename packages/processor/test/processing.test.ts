@@ -29,7 +29,12 @@ type WatchListEntry = {
 
 function memoryQueue() {
   const items: Array<{ id: number; url: string }> = [];
-  const audit: Array<{ imdbId: string; title: string; watchListUrl: string }> = [];
+  const audit: Array<{
+    outcome: "add" | "skip";
+    imdbId: string;
+    title: string;
+    watchListUrl: string;
+  }> = [];
   let nextId = 1;
   return {
     async add(url: string) {
@@ -49,7 +54,10 @@ function memoryQueue() {
       }
     },
     async recordAdd(entry: { imdbId: string; title: string; watchListUrl: string }) {
-      audit.unshift(entry);
+      audit.unshift({ ...entry, outcome: "add" });
+    },
+    async recordSkip(entry: { imdbId: string; title: string; watchListUrl: string }) {
+      audit.unshift({ ...entry, outcome: "skip" });
     },
     async auditLog() {
       return audit;
@@ -340,6 +348,45 @@ it("processes queued works one at a time", async () => {
   const earlier = audit.indexOf(godfatherLink);
   expect(newest).toBeGreaterThan(-1);
   expect(earlier).toBeGreaterThan(newest);
+});
+
+it("skips a duplicate whose note count is already right and leaves the entry unchanged", async () => {
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes: "Easy company. 1 season, 10 episodes",
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list } = processor(
+    {
+      tt0185906: {
+        ...brothers,
+        title: "Brothers in Arms",
+        rating: 8.1,
+        genres: ["Drama"],
+      },
+    },
+    { tt0185906: brothersLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([kept]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(brothersUrl);
+  expect(audit).toContain("Skipped");
+  expect(audit).toContain(`href="${brothersLink}"`);
+  expect(audit).toContain("Band of Brothers");
 });
 
 it("rejects a sweep without the shared secret", async () => {

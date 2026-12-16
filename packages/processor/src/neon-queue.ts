@@ -1,7 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
-import type { AuditAdd, Queue } from "./queue";
+import type { AuditAdd, AuditEntry, Queue } from "./queue";
 import { auditEntries, queueItems } from "./schema";
 
 export function neonQueue(databaseUrl: string): Queue {
@@ -44,6 +44,16 @@ export function neonQueue(databaseUrl: string): Queue {
     return ready;
   }
 
+  async function record(outcome: AuditEntry["outcome"], entry: AuditAdd) {
+    await ensureTables();
+    await client().database.insert(auditEntries).values({
+      outcome,
+      imdbId: entry.imdbId,
+      title: entry.title,
+      watchListUrl: entry.watchListUrl,
+    });
+  }
+
   return {
     async add(url) {
       await ensureTables();
@@ -68,27 +78,31 @@ export function neonQueue(databaseUrl: string): Queue {
       await ensureTables();
       await client().database.delete(queueItems).where(eq(queueItems.id, id));
     },
-    async recordAdd(entry: AuditAdd) {
-      await ensureTables();
-      await client().database.insert(auditEntries).values({
-        outcome: "add",
-        imdbId: entry.imdbId,
-        title: entry.title,
-        watchListUrl: entry.watchListUrl,
-      });
+    async recordAdd(entry) {
+      await record("add", entry);
+    },
+    async recordSkip(entry) {
+      await record("skip", entry);
     },
     async auditLog() {
       await ensureTables();
       const rows = await client()
         .database.select({
+          outcome: auditEntries.outcome,
           imdbId: auditEntries.imdbId,
           title: auditEntries.title,
           watchListUrl: auditEntries.watchListUrl,
         })
         .from(auditEntries)
-        .where(eq(auditEntries.outcome, "add"))
         .orderBy(desc(auditEntries.id));
-      return rows;
+      return rows.map((row) => ({ ...row, outcome: recordedOutcome(row.outcome) }));
     },
   };
+}
+
+function recordedOutcome(outcome: string): AuditEntry["outcome"] {
+  if (outcome === "add" || outcome === "skip") {
+    return outcome;
+  }
+  throw new Error(`Unknown audit outcome ${outcome}`);
 }

@@ -6,7 +6,7 @@ import { basicAuth } from "hono/basic-auth";
 import { html } from "hono/html";
 import { z } from "zod";
 import type { Imdb, ImdbTitle } from "./imdb";
-import type { AuditAdd, Queue, QueueItem } from "./queue";
+import type { AuditEntry, Queue, QueueItem } from "./queue";
 import type { WatchList } from "./watch-list";
 
 const sweepPath = "/sweep";
@@ -113,7 +113,14 @@ async function processItem(deps: Deps, item: QueueItem) {
   }
   const existing = await deps.watchList.findByImdbId(title.id);
   if (existing !== null) {
-    // A duplicate stays queued. Skip and note correction are a later ticket.
+    if (seriesCountIsRight(title, existing.notes)) {
+      await deps.queue.recordSkip({
+        imdbId: existing.imdbId,
+        title: existing.title,
+        watchListUrl: existing.link,
+      });
+      await deps.queue.remove(item.id);
+    }
     return;
   }
   const saved = await deps.watchList.add({
@@ -146,6 +153,25 @@ function notesFor(title: ImdbTitle) {
   return null;
 }
 
+const seasonEpisodeCount = /(\d+)\s+seasons?,\s+(\d+)\s+episodes?/;
+
+function seriesCountIsRight(title: ImdbTitle, notes: string) {
+  if (
+    (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
+    title.seasons === null ||
+    title.episodes === null
+  ) {
+    return false;
+  }
+  const match = seasonEpisodeCount.exec(notes);
+  const seasons = match?.[1];
+  const episodes = match?.[2];
+  if (seasons === undefined || episodes === undefined) {
+    return false;
+  }
+  return Number(seasons) === title.seasons && Number(episodes) === title.episodes;
+}
+
 function seriesNotes(seasons: number, episodes: number) {
   const seasonWord = seasons === 1 ? "season" : "seasons";
   const episodeWord = episodes === 1 ? "episode" : "episodes";
@@ -163,7 +189,7 @@ function imdbId(pageUrl: string) {
   return id === undefined ? null : id.toLowerCase();
 }
 
-function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditAdd>) {
+function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>) {
   return html`<!DOCTYPE html>
     <html lang="en">
       <head>
@@ -177,12 +203,15 @@ function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditAdd>) 
         </ul>
         <h1>Audit log</h1>
         <ul>
-          ${audit.map(
-            (entry) => html`<li>Added <a href="${entry.watchListUrl}">${entry.title}</a></li>`,
-          )}
+          ${audit.map((entry) => auditItem(entry))}
         </ul>
       </body>
     </html>`;
+}
+
+function auditItem(entry: AuditEntry) {
+  const label = entry.outcome === "skip" ? "Skipped" : "Added";
+  return html`<li>${label} <a href="${entry.watchListUrl}">${entry.title}</a></li>`;
 }
 
 function digest(value: string) {
