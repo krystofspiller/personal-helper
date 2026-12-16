@@ -29,12 +29,22 @@ type WatchListEntry = {
 
 function memoryQueue() {
   const items: Array<{ id: number; url: string }> = [];
-  const audit: Array<{
-    outcome: "add" | "skip";
-    imdbId: string;
-    title: string;
-    watchListUrl: string;
-  }> = [];
+  const audit: Array<
+    | {
+        outcome: "add" | "skip";
+        imdbId: string;
+        title: string;
+        watchListUrl: string;
+      }
+    | {
+        outcome: "note-correction";
+        imdbId: string;
+        title: string;
+        watchListUrl: string;
+        oldText: string;
+        newText: string;
+      }
+  > = [];
   let nextId = 1;
   return {
     async add(url: string) {
@@ -59,6 +69,15 @@ function memoryQueue() {
     async recordSkip(entry: { imdbId: string; title: string; watchListUrl: string }) {
       audit.unshift({ ...entry, outcome: "skip" });
     },
+    async recordNoteCorrection(entry: {
+      imdbId: string;
+      title: string;
+      watchListUrl: string;
+      oldText: string;
+      newText: string;
+    }) {
+      audit.unshift({ ...entry, outcome: "note-correction" });
+    },
     async auditLog() {
       return audit;
     },
@@ -70,7 +89,11 @@ function watchList(links: Readonly<Record<string, string>>) {
   return {
     entries,
     async findByImdbId(imdbId: string) {
-      return entries.find((entry) => entry.imdbId === imdbId) ?? null;
+      const entry = entries.find((item) => item.imdbId === imdbId);
+      if (entry === undefined) {
+        return null;
+      }
+      return { ...entry, tags: [...entry.tags] };
     },
     async add(entry: Omit<WatchListEntry, "link">) {
       const link = links[entry.imdbId];
@@ -80,6 +103,13 @@ function watchList(links: Readonly<Record<string, string>>) {
       const saved = { ...entry, link };
       entries.push(saved);
       return saved;
+    },
+    async updateNotes(imdbId: string, notes: string) {
+      const entry = entries.find((item) => item.imdbId === imdbId);
+      if (entry === undefined) {
+        throw new Error(`no watch list entry ${imdbId}`);
+      }
+      entry.notes = notes;
     },
   };
 }
@@ -96,19 +126,37 @@ function imdb(titles: Readonly<Record<string, ImdbTitle>>) {
   };
 }
 
+type NoteCorrection = {
+  oldText: string;
+  newText: string;
+  watchListUrl: string;
+};
+
+function reviewPage() {
+  const corrections: Array<NoteCorrection> = [];
+  return {
+    corrections,
+    async append(correction: NoteCorrection) {
+      corrections.push(correction);
+    },
+  };
+}
+
 function processor(
   titles: Readonly<Record<string, ImdbTitle>>,
   links: Readonly<Record<string, string>>,
   queue = memoryQueue(),
 ) {
   const list = watchList(links);
+  const review = reviewPage();
   const app = createApp({
     queue,
     secret,
     imdb: imdb(titles),
     watchList: list,
+    reviewPage: review,
   });
-  return { app, list };
+  return { app, list, review };
 }
 
 function basic(password: string) {
@@ -330,6 +378,7 @@ it("processes queued works one at a time", async () => {
       },
     },
     watchList: list,
+    reviewPage: reviewPage(),
   });
 
   expect(
@@ -387,6 +436,59 @@ it("skips a duplicate whose note count is already right and leaves the entry unc
   expect(audit).toContain("Skipped");
   expect(audit).toContain(`href="${brothersLink}"`);
   expect(audit).toContain("Band of Brothers");
+});
+
+const oldThronesNotes =
+  "Rewatching the later seasons. 6 seasons, 70 episodes. Stop before the finale.";
+const newThronesNotes =
+  "Rewatching the later seasons. 8 seasons, 74 episodes. Stop before the finale.";
+
+it("replaces a wrong series count, keeps the rest of the note, and records the correction", async () => {
+  const kept: WatchListEntry = {
+    imdbId: "tt0944947",
+    title: "Game of Thrones",
+    rating: 9.2,
+    tags: ["Drama", "Fantasy"],
+    notes: oldThronesNotes,
+    body: thronesUrl,
+    link: thronesLink,
+  };
+  const { app, list, review } = processor(
+    {
+      tt0944947: {
+        ...thrones,
+        title: "A Song of Ice and Fire",
+        rating: 1,
+        genres: ["Comedy"],
+      },
+    },
+    { tt0944947: thronesLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newThronesNotes }]);
+  expect(review.corrections).toEqual([
+    {
+      oldText: oldThronesNotes,
+      newText: newThronesNotes,
+      watchListUrl: thronesLink,
+    },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(thronesUrl);
+  expect(audit).toContain("Note correction");
+  expect(audit).toContain(`href="${thronesLink}"`);
+  expect(audit).toContain("Game of Thrones");
+  expect(audit).toContain(oldThronesNotes);
+  expect(audit).toContain(newThronesNotes);
 });
 
 it("rejects a sweep without the shared secret", async () => {

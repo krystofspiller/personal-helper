@@ -9,9 +9,14 @@ export type AuditAdd = {
   watchListUrl: string;
 };
 
-export type AuditEntry = AuditAdd & {
-  outcome: "add" | "skip";
+export type AuditNoteCorrection = AuditAdd & {
+  oldText: string;
+  newText: string;
 };
+
+export type AuditEntry =
+  | (AuditAdd & { outcome: "add" | "skip" })
+  | (AuditNoteCorrection & { outcome: "note-correction" });
 
 export type Queue = {
   add(url: string): Promise<void>;
@@ -20,6 +25,7 @@ export type Queue = {
   remove(id: number): Promise<void>;
   recordAdd(entry: AuditAdd): Promise<void>;
   recordSkip(entry: AuditAdd): Promise<void>;
+  recordNoteCorrection(entry: AuditNoteCorrection): Promise<void>;
   /** Newest entry first. */
   auditLog(): Promise<ReadonlyArray<AuditEntry>>;
 };

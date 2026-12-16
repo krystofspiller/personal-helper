@@ -31,6 +31,9 @@ function memoryQueue() {
     async recordSkip() {
       return undefined;
     },
+    async recordNoteCorrection() {
+      return undefined;
+    },
     async auditLog() {
       return [];
     },
@@ -53,6 +56,14 @@ function processor() {
       },
       async add() {
         throw new Error("watch list was called");
+      },
+      async updateNotes() {
+        throw new Error("watch list was called");
+      },
+    },
+    reviewPage: {
+      async append() {
+        throw new Error("review page was called");
       },
     },
   });

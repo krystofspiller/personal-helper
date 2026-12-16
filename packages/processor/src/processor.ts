@@ -7,6 +7,7 @@ import { html } from "hono/html";
 import { z } from "zod";
 import type { Imdb, ImdbTitle } from "./imdb";
 import type { AuditEntry, Queue, QueueItem } from "./queue";
+import type { ReviewPage } from "./review-page";
 import type { WatchList } from "./watch-list";
 
 const sweepPath = "/sweep";
@@ -30,6 +31,7 @@ type Deps = {
   secret: string;
   imdb: Imdb;
   watchList: WatchList;
+  reviewPage: ReviewPage;
 };
 
 export function createApp(deps: Deps) {
@@ -113,6 +115,25 @@ async function processItem(deps: Deps, item: QueueItem) {
   }
   const existing = await deps.watchList.findByImdbId(title.id);
   if (existing !== null) {
+    const oldText = existing.notes;
+    const corrected = replacedSeriesCount(title, oldText);
+    if (corrected !== null) {
+      await deps.watchList.updateNotes(existing.imdbId, corrected);
+      await deps.reviewPage.append({
+        oldText,
+        newText: corrected,
+        watchListUrl: existing.link,
+      });
+      await deps.queue.recordNoteCorrection({
+        imdbId: existing.imdbId,
+        title: existing.title,
+        watchListUrl: existing.link,
+        oldText,
+        newText: corrected,
+      });
+      await deps.queue.remove(item.id);
+      return;
+    }
     if (seriesCountIsRight(title, existing.notes)) {
       await deps.queue.recordSkip({
         imdbId: existing.imdbId,
@@ -155,6 +176,24 @@ function notesFor(title: ImdbTitle) {
 
 const seasonEpisodeCount = /(\d+)\s+seasons?,\s+(\d+)\s+episodes?/;
 
+function replacedSeriesCount(title: ImdbTitle, notes: string) {
+  if (
+    (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
+    title.seasons === null ||
+    title.episodes === null
+  ) {
+    return null;
+  }
+  const found = seasonEpisodeCountIn(notes);
+  if (found === null) {
+    return null;
+  }
+  if (found.seasons === title.seasons && found.episodes === title.episodes) {
+    return null;
+  }
+  return notes.replace(seasonEpisodeCount, seriesNotes(title.seasons, title.episodes));
+}
+
 function seriesCountIsRight(title: ImdbTitle, notes: string) {
   if (
     (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
@@ -163,13 +202,21 @@ function seriesCountIsRight(title: ImdbTitle, notes: string) {
   ) {
     return false;
   }
+  const found = seasonEpisodeCountIn(notes);
+  if (found === null) {
+    return false;
+  }
+  return found.seasons === title.seasons && found.episodes === title.episodes;
+}
+
+function seasonEpisodeCountIn(notes: string) {
   const match = seasonEpisodeCount.exec(notes);
   const seasons = match?.[1];
   const episodes = match?.[2];
   if (seasons === undefined || episodes === undefined) {
-    return false;
+    return null;
   }
-  return Number(seasons) === title.seasons && Number(episodes) === title.episodes;
+  return { seasons: Number(seasons), episodes: Number(episodes) };
 }
 
 function seriesNotes(seasons: number, episodes: number) {
@@ -210,6 +257,12 @@ function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>
 }
 
 function auditItem(entry: AuditEntry) {
+  if (entry.outcome === "note-correction") {
+    return html`<li>
+      Note correction <a href="${entry.watchListUrl}">${entry.title}</a> ${entry.oldText}
+      ${entry.newText}
+    </li>`;
+  }
   const label = entry.outcome === "skip" ? "Skipped" : "Added";
   return html`<li>${label} <a href="${entry.watchListUrl}">${entry.title}</a></li>`;
 }
