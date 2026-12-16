@@ -23,6 +23,7 @@ type WatchListEntry = NewWatchListEntry & {
 export type WatchList = {
   findByImdbId(imdbId: string): Promise<WatchListEntry | null>;
   add(entry: NewWatchListEntry): Promise<WatchListEntry>;
+  updateNotes(imdbId: string, notes: string): Promise<void>;
 };
 
 export function notionWatchList(token: string, databaseId: string): WatchList {
@@ -51,21 +52,39 @@ export function notionWatchList(token: string, databaseId: string): WatchList {
     return dataSourceId;
   }
 
+  async function findPage(imdbId: string) {
+    const response = await notion.dataSources.query({
+      data_source_id: await sourceId(),
+      filter: {
+        property: imdbIdProperty,
+        rich_text: { equals: imdbId },
+      },
+      page_size: 1,
+    });
+    return response.results.find(isFullPage) ?? null;
+  }
+
   return {
     async findByImdbId(imdbId) {
-      const response = await notion.dataSources.query({
-        data_source_id: await sourceId(),
-        filter: {
-          property: imdbIdProperty,
-          rich_text: { equals: imdbId },
-        },
-        page_size: 1,
-      });
-      const page = response.results.find(isFullPage);
-      if (page === undefined) {
+      const page = await findPage(imdbId);
+      if (page === null) {
         return null;
       }
       return readEntry(notion, page);
+    },
+    async updateNotes(imdbId, notes) {
+      const page = await findPage(imdbId);
+      if (page === null) {
+        throw new Error(`Watch list has no entry ${imdbId}`);
+      }
+      await notion.pages.update({
+        page_id: page.id,
+        properties: {
+          [notesProperty]: {
+            rich_text: notes.length === 0 ? [] : [{ text: { content: notes } }],
+          },
+        },
+      });
     },
     async add(entry) {
       const page = await notion.pages.create({

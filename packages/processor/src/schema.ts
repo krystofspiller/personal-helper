@@ -12,5 +12,7 @@ export const auditEntries = pgTable("audit_log", {
   imdbId: text("imdb_id").notNull(),
   title: text("title").notNull(),
   watchListUrl: text("watch_list_url").notNull(),
+  oldText: text("old_text"),
+  newText: text("new_text"),
   recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
 });

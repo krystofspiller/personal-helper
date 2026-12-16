@@ -7,6 +7,7 @@ import { html } from "hono/html";
 import { z } from "zod";
 import type { Imdb, ImdbTitle } from "./imdb";
 import type { AuditEntry, Queue, QueueItem } from "./queue";
+import type { ReviewPage } from "./review-page";
 import type { WatchList } from "./watch-list";
 
 const sweepPath = "/sweep";
@@ -30,6 +31,7 @@ type Deps = {
   secret: string;
   imdb: Imdb;
   watchList: WatchList;
+  reviewPage: ReviewPage;
 };
 
 export function createApp(deps: Deps) {
@@ -118,7 +120,33 @@ async function processItem(deps: Deps, item: QueueItem) {
   }
   const existing = await deps.watchList.findByImdbId(title.id);
   if (existing !== null) {
-    // A duplicate stays queued. Skip and note correction are a later ticket.
+    const oldText = existing.notes;
+    const corrected = replacedSeriesCount(title, oldText) ?? removedMovieCount(title, oldText);
+    if (corrected !== null) {
+      await deps.watchList.updateNotes(existing.imdbId, corrected);
+      await deps.reviewPage.append({
+        oldText,
+        newText: corrected,
+        watchListUrl: existing.link,
+      });
+      await deps.queue.recordNoteCorrection({
+        imdbId: existing.imdbId,
+        title: existing.title,
+        watchListUrl: existing.link,
+        oldText,
+        newText: corrected,
+      });
+      await deps.queue.remove(item.id);
+      return;
+    }
+    if (noteCountIsRight(title, existing.notes)) {
+      await deps.queue.recordSkip({
+        imdbId: existing.imdbId,
+        title: existing.title,
+        watchListUrl: existing.link,
+      });
+      await deps.queue.remove(item.id);
+    }
     return;
   }
   const saved = await deps.watchList.add({
@@ -160,6 +188,68 @@ function notesFor(title: ImdbTitle) {
   return null;
 }
 
+const seasonEpisodeCount = /(\d+)\s+seasons?,\s+(\d+)\s+episodes?/;
+
+function replacedSeriesCount(title: ImdbTitle, notes: string) {
+  if (
+    (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
+    title.seasons === null ||
+    title.episodes === null
+  ) {
+    return null;
+  }
+  const found = seasonEpisodeCountIn(notes);
+  if (found === null) {
+    return null;
+  }
+  if (found.seasons === title.seasons && found.episodes === title.episodes) {
+    return null;
+  }
+  return notes.replace(seasonEpisodeCount, seriesNotes(title.seasons, title.episodes));
+}
+
+function removedMovieCount(title: ImdbTitle, notes: string) {
+  if (
+    (title.titleType !== "movie" && title.titleType !== "tvMovie") ||
+    seasonEpisodeCountIn(notes) === null
+  ) {
+    return null;
+  }
+  return notes.replace(seasonEpisodeCount, "").trim();
+}
+
+function noteCountIsRight(title: ImdbTitle, notes: string) {
+  if (title.titleType === "movie" || title.titleType === "tvMovie") {
+    return seasonEpisodeCountIn(notes) === null;
+  }
+  return seriesCountIsRight(title, notes);
+}
+
+function seriesCountIsRight(title: ImdbTitle, notes: string) {
+  if (
+    (title.titleType !== "tvSeries" && title.titleType !== "tvMiniSeries") ||
+    title.seasons === null ||
+    title.episodes === null
+  ) {
+    return false;
+  }
+  const found = seasonEpisodeCountIn(notes);
+  if (found === null) {
+    return false;
+  }
+  return found.seasons === title.seasons && found.episodes === title.episodes;
+}
+
+function seasonEpisodeCountIn(notes: string) {
+  const match = seasonEpisodeCount.exec(notes);
+  const seasons = match?.[1];
+  const episodes = match?.[2];
+  if (seasons === undefined || episodes === undefined) {
+    return null;
+  }
+  return { seasons: Number(seasons), episodes: Number(episodes) };
+}
+
 function seriesNotes(seasons: number, episodes: number) {
   const seasonWord = seasons === 1 ? "season" : "seasons";
   const episodeWord = episodes === 1 ? "episode" : "episodes";
@@ -191,14 +281,24 @@ function queuePage(urls: ReadonlyArray<string>, audit: ReadonlyArray<AuditEntry>
         </ul>
         <h1>Audit log</h1>
         <ul>
-          ${audit.map((entry) =>
-            entry.outcome === "not-a-work"
-              ? html`<li>Not a work ${entry.imdbId}</li>`
-              : html`<li>Added <a href="${entry.watchListUrl}">${entry.title}</a></li>`,
-          )}
+          ${audit.map((entry) => auditItem(entry))}
         </ul>
       </body>
     </html>`;
+}
+
+function auditItem(entry: AuditEntry) {
+  if (entry.outcome === "not-a-work") {
+    return html`<li>Not a work ${entry.imdbId}</li>`;
+  }
+  if (entry.outcome === "note-correction") {
+    return html`<li>
+      Note correction <a href="${entry.watchListUrl}">${entry.title}</a> ${entry.oldText}
+      ${entry.newText}
+    </li>`;
+  }
+  const label = entry.outcome === "skip" ? "Skipped" : "Added";
+  return html`<li>${label} <a href="${entry.watchListUrl}">${entry.title}</a></li>`;
 }
 
 function digest(value: string) {

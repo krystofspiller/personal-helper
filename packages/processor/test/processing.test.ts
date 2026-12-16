@@ -33,7 +33,20 @@ type WatchListEntry = {
 function memoryQueue() {
   const items: Array<{ id: number; url: string }> = [];
   const audit: Array<
-    | { outcome: "add"; imdbId: string; title: string; watchListUrl: string }
+    | {
+        outcome: "add" | "skip";
+        imdbId: string;
+        title: string;
+        watchListUrl: string;
+      }
+    | {
+        outcome: "note-correction";
+        imdbId: string;
+        title: string;
+        watchListUrl: string;
+        oldText: string;
+        newText: string;
+      }
     | { outcome: "not-a-work"; imdbId: string }
   > = [];
   let nextId = 1;
@@ -55,7 +68,19 @@ function memoryQueue() {
       }
     },
     async recordAdd(entry: { imdbId: string; title: string; watchListUrl: string }) {
-      audit.unshift({ outcome: "add", ...entry });
+      audit.unshift({ ...entry, outcome: "add" });
+    },
+    async recordSkip(entry: { imdbId: string; title: string; watchListUrl: string }) {
+      audit.unshift({ ...entry, outcome: "skip" });
+    },
+    async recordNoteCorrection(entry: {
+      imdbId: string;
+      title: string;
+      watchListUrl: string;
+      oldText: string;
+      newText: string;
+    }) {
+      audit.unshift({ ...entry, outcome: "note-correction" });
     },
     async recordNotAWork(entry: { imdbId: string }) {
       audit.unshift({ outcome: "not-a-work", imdbId: entry.imdbId });
@@ -71,7 +96,11 @@ function watchList(links: Readonly<Record<string, string>>) {
   return {
     entries,
     async findByImdbId(imdbId: string) {
-      return entries.find((entry) => entry.imdbId === imdbId) ?? null;
+      const entry = entries.find((item) => item.imdbId === imdbId);
+      if (entry === undefined) {
+        return null;
+      }
+      return { ...entry, tags: [...entry.tags] };
     },
     async add(entry: Omit<WatchListEntry, "link">) {
       const link = links[entry.imdbId];
@@ -81,6 +110,13 @@ function watchList(links: Readonly<Record<string, string>>) {
       const saved = { ...entry, link };
       entries.push(saved);
       return saved;
+    },
+    async updateNotes(imdbId: string, notes: string) {
+      const entry = entries.find((item) => item.imdbId === imdbId);
+      if (entry === undefined) {
+        throw new Error(`no watch list entry ${imdbId}`);
+      }
+      entry.notes = notes;
     },
   };
 }
@@ -97,19 +133,37 @@ function imdb(titles: Readonly<Record<string, ImdbTitle>>) {
   };
 }
 
+type NoteCorrection = {
+  oldText: string;
+  newText: string;
+  watchListUrl: string;
+};
+
+function reviewPage() {
+  const corrections: Array<NoteCorrection> = [];
+  return {
+    corrections,
+    async append(correction: NoteCorrection) {
+      corrections.push(correction);
+    },
+  };
+}
+
 function processor(
   titles: Readonly<Record<string, ImdbTitle>>,
   links: Readonly<Record<string, string>>,
   queue = memoryQueue(),
 ) {
   const list = watchList(links);
+  const review = reviewPage();
   const app = createApp({
     queue,
     secret,
     imdb: imdb(titles),
     watchList: list,
+    reviewPage: review,
   });
-  return { app, list };
+  return { app, list, review };
 }
 
 function basic(password: string) {
@@ -331,6 +385,7 @@ it("processes queued works one at a time", async () => {
       },
     },
     watchList: list,
+    reviewPage: reviewPage(),
   });
 
   expect(
@@ -349,6 +404,257 @@ it("processes queued works one at a time", async () => {
   const earlier = audit.indexOf(godfatherLink);
   expect(newest).toBeGreaterThan(-1);
   expect(earlier).toBeGreaterThan(newest);
+});
+
+it("skips a duplicate whose note count is already right and leaves the entry unchanged", async () => {
+  const kept: WatchListEntry = {
+    imdbId: "tt0185906",
+    title: "Band of Brothers",
+    rating: 9.4,
+    tags: ["War"],
+    notes: "Easy company. 1 season, 10 episodes",
+    body: brothersUrl,
+    link: brothersLink,
+  };
+  const { app, list } = processor(
+    {
+      tt0185906: {
+        ...brothers,
+        title: "Brothers in Arms",
+        rating: 8.1,
+        genres: ["Drama"],
+      },
+    },
+    { tt0185906: brothersLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: brothersUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([kept]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(brothersUrl);
+  expect(audit).toContain("Skipped");
+  expect(audit).toContain(`href="${brothersLink}"`);
+  expect(audit).toContain("Band of Brothers");
+});
+
+const oldThronesNotes =
+  "Rewatching the later seasons. 6 seasons, 70 episodes. Stop before the finale.";
+const newThronesNotes =
+  "Rewatching the later seasons. 8 seasons, 74 episodes. Stop before the finale.";
+
+it("replaces a wrong series count, keeps the rest of the note, and records the correction", async () => {
+  const kept: WatchListEntry = {
+    imdbId: "tt0944947",
+    title: "Game of Thrones",
+    rating: 9.2,
+    tags: ["Drama", "Fantasy"],
+    notes: oldThronesNotes,
+    body: thronesUrl,
+    link: thronesLink,
+  };
+  const { app, list, review } = processor(
+    {
+      tt0944947: {
+        ...thrones,
+        title: "A Song of Ice and Fire",
+        rating: 1,
+        genres: ["Comedy"],
+      },
+    },
+    { tt0944947: thronesLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newThronesNotes }]);
+  expect(review.corrections).toEqual([
+    {
+      oldText: oldThronesNotes,
+      newText: newThronesNotes,
+      watchListUrl: thronesLink,
+    },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(thronesUrl);
+  expect(audit).toContain("Note correction");
+  expect(audit).toContain(`href="${thronesLink}"`);
+  expect(audit).toContain("Game of Thrones");
+  expect(audit).toContain(oldThronesNotes);
+  expect(audit).toContain(newThronesNotes);
+});
+
+it("saves a corrected note before the review page records it", async () => {
+  const kept: WatchListEntry = {
+    imdbId: "tt0944947",
+    title: "Game of Thrones",
+    rating: 9.2,
+    tags: ["Drama", "Fantasy"],
+    notes: oldThronesNotes,
+    body: thronesUrl,
+    link: thronesLink,
+  };
+  const list = watchList({ tt0944947: thronesLink });
+  list.entries.push(kept);
+  const app = createApp({
+    queue: memoryQueue(),
+    secret,
+    imdb: imdb({
+      tt0944947: {
+        ...thrones,
+        title: "A Song of Ice and Fire",
+        rating: 1,
+        genres: ["Comedy"],
+      },
+    }),
+    watchList: list,
+    reviewPage: {
+      async append() {
+        throw new Error("review page is down");
+      },
+    },
+  });
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newThronesNotes }]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(thronesUrl);
+  expect(audit).toContain("Skipped");
+  expect(audit).toContain(`href="${thronesLink}"`);
+  expect(audit).not.toContain("Note correction");
+});
+
+it("removes a count sitting on a movie and keeps the rest of the note", async () => {
+  const oldNotes = "Seen in the theater. 2 seasons, 20 episodes";
+  const newNotes = "Seen in the theater.";
+  const kept: WatchListEntry = {
+    imdbId: "tt0111161",
+    title: "The Shawshank Redemption",
+    rating: 9.3,
+    tags: ["Drama"],
+    notes: oldNotes,
+    body: shawshankUrl,
+    link: shawshankLink,
+  };
+  const { app, list, review } = processor(
+    {
+      tt0111161: {
+        ...shawshank,
+        title: "Rita Hayworth and Shawshank Redemption",
+        rating: 1,
+        genres: ["Comedy"],
+      },
+    },
+    { tt0111161: shawshankLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newNotes }]);
+  expect(review.corrections).toEqual([
+    { oldText: oldNotes, newText: newNotes, watchListUrl: shawshankLink },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(shawshankUrl);
+  expect(audit).toContain("Note correction");
+  expect(audit).toContain(`href="${shawshankLink}"`);
+  expect(audit).toContain("The Shawshank Redemption");
+  expect(audit).toContain(oldNotes);
+  expect(audit).toContain(newNotes);
+});
+
+it("finishes a retry after a create as a skip and does not add the work twice", async () => {
+  const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+  expect(list.entries).toHaveLength(1);
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0111161",
+      title: "The Shawshank Redemption",
+      rating: 9.3,
+      tags: ["Drama", "Crime"],
+      notes: "",
+      body: shawshankUrl,
+      link: shawshankLink,
+    },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(shawshankUrl);
+  expect(audit.indexOf("Skipped")).toBeGreaterThan(-1);
+  expect(audit.indexOf("Added")).toBeGreaterThan(audit.indexOf("Skipped"));
+  expect(audit).toContain(`href="${shawshankLink}"`);
+});
+
+it("finishes a retry after a series create as a skip and does not add the work twice", async () => {
+  const { app, list, review } = processor({ tt0944947: thrones }, { tt0944947: thronesLink });
+
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+  expect(
+    (await postEnqueue(app, { url: thronesUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt0944947",
+      title: "Game of Thrones",
+      rating: 9.2,
+      tags: ["Drama", "Fantasy"],
+      notes: "8 seasons, 74 episodes",
+      body: thronesUrl,
+      link: thronesLink,
+    },
+  ]);
+  expect(review.corrections).toEqual([]);
+
+  const audit = section(await (await readLog(app)).text(), "Audit log");
+  expect(audit.indexOf("Skipped")).toBeGreaterThan(-1);
+  expect(audit.indexOf("Added")).toBeGreaterThan(audit.indexOf("Skipped"));
+  expect(audit).toContain(`href="${thronesLink}"`);
 });
 
 const ozymandiasUrl = "https://www.imdb.com/title/tt2301451/";
@@ -453,6 +759,7 @@ it("leaves the page queued when the IMDb read fails, then adds it on a later swe
       },
     },
     watchList: list,
+    reviewPage: reviewPage(),
   });
 
   expect(
@@ -496,7 +803,11 @@ it("leaves the page queued when the watch list write fails, then adds it on a la
         entries.push(saved);
         return saved;
       },
+      async updateNotes() {
+        throw new Error("notes were updated");
+      },
     },
+    reviewPage: reviewPage(),
   });
 
   expect(
@@ -539,6 +850,7 @@ it("runs the sweep when the hosted daily cron calls GET /sweep", async () => {
       },
     },
     watchList: list,
+    reviewPage: reviewPage(),
   });
 
   expect(
