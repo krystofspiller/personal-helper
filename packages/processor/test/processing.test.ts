@@ -491,6 +491,52 @@ it("replaces a wrong series count, keeps the rest of the note, and records the c
   expect(audit).toContain(newThronesNotes);
 });
 
+it("removes a count sitting on a movie and keeps the rest of the note", async () => {
+  const oldNotes = "Seen in the theater. 2 seasons, 20 episodes";
+  const newNotes = "Seen in the theater.";
+  const kept: WatchListEntry = {
+    imdbId: "tt0111161",
+    title: "The Shawshank Redemption",
+    rating: 9.3,
+    tags: ["Drama"],
+    notes: oldNotes,
+    body: shawshankUrl,
+    link: shawshankLink,
+  };
+  const { app, list, review } = processor(
+    {
+      tt0111161: {
+        ...shawshank,
+        title: "Rita Hayworth and Shawshank Redemption",
+        rating: 1,
+        genres: ["Comedy"],
+      },
+    },
+    { tt0111161: shawshankLink },
+  );
+  list.entries.push(kept);
+
+  expect(
+    (await postEnqueue(app, { url: shawshankUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([{ ...kept, notes: newNotes }]);
+  expect(review.corrections).toEqual([
+    { oldText: oldNotes, newText: newNotes, watchListUrl: shawshankLink },
+  ]);
+
+  const html = await (await readLog(app)).text();
+  const waiting = section(html, "Still waiting", "Audit log");
+  const audit = section(html, "Audit log");
+  expect(waiting).not.toContain(shawshankUrl);
+  expect(audit).toContain("Note correction");
+  expect(audit).toContain(`href="${shawshankLink}"`);
+  expect(audit).toContain("The Shawshank Redemption");
+  expect(audit).toContain(oldNotes);
+  expect(audit).toContain(newNotes);
+});
+
 it("rejects a sweep without the shared secret", async () => {
   const { app, list } = processor({ tt0111161: shawshank }, { tt0111161: shawshankLink });
 

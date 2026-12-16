@@ -116,7 +116,7 @@ async function processItem(deps: Deps, item: QueueItem) {
   const existing = await deps.watchList.findByImdbId(title.id);
   if (existing !== null) {
     const oldText = existing.notes;
-    const corrected = replacedSeriesCount(title, oldText);
+    const corrected = replacedSeriesCount(title, oldText) ?? removedMovieCount(title, oldText);
     if (corrected !== null) {
       await deps.watchList.updateNotes(existing.imdbId, corrected);
       await deps.reviewPage.append({
@@ -192,6 +192,16 @@ function replacedSeriesCount(title: ImdbTitle, notes: string) {
     return null;
   }
   return notes.replace(seasonEpisodeCount, seriesNotes(title.seasons, title.episodes));
+}
+
+function removedMovieCount(title: ImdbTitle, notes: string) {
+  if (
+    (title.titleType !== "movie" && title.titleType !== "tvMovie") ||
+    seasonEpisodeCountIn(notes) === null
+  ) {
+    return null;
+  }
+  return notes.replace(seasonEpisodeCount, "").trim();
 }
 
 function seriesCountIsRight(title: ImdbTitle, notes: string) {
