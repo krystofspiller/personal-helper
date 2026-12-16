@@ -14,6 +14,16 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
+## Linking work to an issue
+
+Every implementation branch, commit, and PR names the issue it serves.
+
+- **Branch**: start with `issue-<n>-`, then a short slug (e.g. `issue-6-queued-imdb-log`). Humans and agents can see the ticket from the branch name; GitHub does not auto-close from the branch alone.
+- **Commits**: put `#<n>` in the subject or body of every related commit.
+- **PR that fully lands the ticket**: end the PR body Summary (or a one-line footer) with a closing keyword — `Closes #<n>`, `Fixes #<n>`, or `Resolves #<n>`. On merge into the default branch, GitHub closes the issue and records the PR as the closer.
+- **PR that is partial or supporting only**: use `Refs #<n>` or `Part of #<n>`. That links the PR on the issue timeline without closing it. Do not use a closing keyword until the acceptance criteria are met.
+- A bare `#<n>` in prose is a mention only; it does not close the issue.
+
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
