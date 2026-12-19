@@ -102,7 +102,16 @@ export function notionWatchList(token: string, databaseId: string): WatchList {
           {
             object: "block",
             type: "paragraph",
-            paragraph: { rich_text: [{ text: { content: entry.body } }] },
+            paragraph: {
+              rich_text: [
+                {
+                  text: {
+                    content: "IMDB link",
+                    link: { url: entry.body },
+                  },
+                },
+              ],
+            },
           },
         ],
       });

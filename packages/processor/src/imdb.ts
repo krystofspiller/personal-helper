@@ -8,6 +8,8 @@ const titleQuery = `query Title($id: ID!) {
     titleType { id }
     ratingsSummary { aggregateRating }
     titleGenres { genres { genre { text } } }
+    releaseYear { year endYear }
+    countriesOfOrigin { countries { id text } }
     episodes {
       seasons { number }
       episodes(first: 1) { total }
@@ -19,6 +21,11 @@ const genre = z.object({
   genre: z.object({ text: z.string() }).nullable(),
 });
 
+const country = z.object({
+  id: z.string().nullable(),
+  text: z.string().nullable(),
+});
+
 const titlePayload = z.object({
   data: z
     .object({
@@ -28,6 +35,12 @@ const titlePayload = z.object({
           titleType: z.object({ id: z.string() }).nullable(),
           ratingsSummary: z.object({ aggregateRating: z.number().nullable() }).nullable(),
           titleGenres: z.object({ genres: z.array(genre.nullable()).nullable() }).nullable(),
+          releaseYear: z
+            .object({ year: z.number().nullable(), endYear: z.number().nullable() })
+            .nullable(),
+          countriesOfOrigin: z
+            .object({ countries: z.array(country.nullable()).nullable() })
+            .nullable(),
           episodes: z
             .object({
               seasons: z.array(z.object({ number: z.number().nullable() }).nullable()).nullable(),
@@ -47,6 +60,9 @@ export type ImdbTitle = {
   rating: number | null;
   genres: ReadonlyArray<string>;
   titleType: string;
+  year: number | null;
+  endYear: number | null;
+  countries: ReadonlyArray<string>;
   seasons: number | null;
   episodes: number | null;
 };
@@ -90,6 +106,10 @@ export function imdbGraphql(): Imdb {
         const name = item?.genre?.text;
         return name === undefined || name.length === 0 ? [] : [name];
       });
+      const countries = (title.countriesOfOrigin?.countries ?? []).flatMap((item) => {
+        const code = item?.id;
+        return code === undefined || code === null || code.length === 0 ? [] : [code];
+      });
       const seasons = title.episodes?.seasons;
       const episodes = title.episodes?.episodes?.total;
       return {
@@ -98,6 +118,9 @@ export function imdbGraphql(): Imdb {
         rating: title.ratingsSummary?.aggregateRating ?? null,
         genres,
         titleType: title.titleType.id,
+        year: title.releaseYear?.year ?? null,
+        endYear: title.releaseYear?.endYear ?? null,
+        countries,
         seasons: seasons === undefined || seasons === null ? null : seasons.length,
         episodes: episodes === undefined ? null : episodes,
       };

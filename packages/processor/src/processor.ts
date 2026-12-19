@@ -154,7 +154,7 @@ async function processItem(deps: Deps, item: QueueItem) {
     imdbId: title.id,
     title: title.title,
     rating: title.rating,
-    tags: title.genres,
+    tags: tagsFor(title),
     notes,
     body: item.url,
   });
@@ -175,18 +175,51 @@ function isNotAWork(titleType: string) {
   );
 }
 
+function tagsFor(title: ImdbTitle) {
+  const kind =
+    title.titleType === "movie" || title.titleType === "tvMovie"
+      ? "Movie"
+      : title.titleType === "tvSeries" || title.titleType === "tvMiniSeries"
+        ? "Series"
+        : null;
+  const korean = title.countries.includes("KR") ? "Korean" : null;
+  return [...title.genres, ...(kind === null ? [] : [kind]), ...(korean === null ? [] : [korean])];
+}
+
 function notesFor(title: ImdbTitle) {
+  const year = yearNotes(title);
   if (title.titleType === "movie" || title.titleType === "tvMovie") {
-    return "";
+    return year;
   }
   if (
     (title.titleType === "tvSeries" || title.titleType === "tvMiniSeries") &&
     title.seasons !== null &&
     title.episodes !== null
   ) {
-    return seriesNotes(title.seasons, title.episodes);
+    const counts = seriesNotes(title.seasons, title.episodes);
+    return year.length === 0 ? counts : `${year}, ${counts}`;
   }
   return null;
+}
+
+/** IMDb-style year range uses an en dash. */
+const yearDash = "\u2013";
+
+function yearNotes(title: ImdbTitle) {
+  if (title.year === null) {
+    return "";
+  }
+  const series = title.titleType === "tvSeries" || title.titleType === "tvMiniSeries";
+  if (!series) {
+    return String(title.year);
+  }
+  if (title.endYear === null) {
+    return `${title.year}${yearDash}`;
+  }
+  if (title.endYear === title.year) {
+    return String(title.year);
+  }
+  return `${title.year}${yearDash}${title.endYear}`;
 }
 
 const seasonEpisodeCount = /(\d+)\s+seasons?,\s+(\d+)\s+episodes?/;

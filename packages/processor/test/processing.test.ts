@@ -15,6 +15,9 @@ type ImdbTitle = {
   rating: number | null;
   genres: ReadonlyArray<string>;
   titleType: string;
+  year: number | null;
+  endYear: number | null;
+  countries: ReadonlyArray<string>;
   seasons: number | null;
   episodes: number | null;
 };
@@ -214,6 +217,9 @@ const shawshank: ImdbTitle = {
   rating: 9.3,
   genres: ["Drama", "Crime"],
   titleType: "movie",
+  year: 1994,
+  endYear: null,
+  countries: ["US"],
   seasons: 2,
   episodes: 20,
 };
@@ -237,8 +243,8 @@ it("adds The Shawshank Redemption to the watch list when its IMDb id is absent",
       imdbId: "tt0111161",
       title: "The Shawshank Redemption",
       rating: 9.3,
-      tags: ["Drama", "Crime"],
-      notes: "",
+      tags: ["Drama", "Crime", "Movie"],
+      notes: "1994",
       body: shawshankUrl,
       link: shawshankLink,
     },
@@ -260,6 +266,9 @@ const dayAfter: ImdbTitle = {
   rating: 7,
   genres: ["Drama", "Sci-Fi"],
   titleType: "tvMovie",
+  year: 1983,
+  endYear: null,
+  countries: ["US"],
   seasons: 4,
   episodes: 12,
 };
@@ -277,8 +286,8 @@ it("adds a television movie without a season or episode count", async () => {
       imdbId: "tt0085404",
       title: "The Day After",
       rating: 7,
-      tags: ["Drama", "Sci-Fi"],
-      notes: "",
+      tags: ["Drama", "Sci-Fi", "Movie"],
+      notes: "1983",
       body: dayAfterUrl,
       link: dayAfterLink,
     },
@@ -293,11 +302,14 @@ const thrones: ImdbTitle = {
   rating: 9.2,
   genres: ["Drama", "Fantasy"],
   titleType: "tvSeries",
+  year: 2011,
+  endYear: 2019,
+  countries: ["US", "GB"],
   seasons: 8,
   episodes: 74,
 };
 
-it("adds a series with the season count and the episode count in Notes", async () => {
+it("adds a finished series with the year range and counts in Notes", async () => {
   const { app, list } = processor({ tt0944947: thrones }, { tt0944947: thronesLink });
 
   expect(
@@ -310,8 +322,8 @@ it("adds a series with the season count and the episode count in Notes", async (
       imdbId: "tt0944947",
       title: "Game of Thrones",
       rating: 9.2,
-      tags: ["Drama", "Fantasy"],
-      notes: "8 seasons, 74 episodes",
+      tags: ["Drama", "Fantasy", "Series"],
+      notes: "2011–2019, 8 seasons, 74 episodes",
       body: thronesUrl,
       link: thronesLink,
     },
@@ -326,11 +338,14 @@ const brothers: ImdbTitle = {
   rating: 9.4,
   genres: ["Action", "Drama", "History", "War"],
   titleType: "tvMiniSeries",
+  year: 2001,
+  endYear: 2001,
+  countries: ["GB", "US"],
   seasons: 1,
   episodes: 10,
 };
 
-it("adds a mini-series with the season count and the episode count in Notes", async () => {
+it("adds a mini-series with a single year and the counts in Notes", async () => {
   const { app, list } = processor({ tt0185906: brothers }, { tt0185906: brothersLink });
 
   expect(
@@ -343,10 +358,46 @@ it("adds a mini-series with the season count and the episode count in Notes", as
       imdbId: "tt0185906",
       title: "Band of Brothers",
       rating: 9.4,
-      tags: ["Action", "Drama", "History", "War"],
-      notes: "1 season, 10 episodes",
+      tags: ["Action", "Drama", "History", "War", "Series"],
+      notes: "2001, 1 season, 10 episodes",
       body: brothersUrl,
       link: brothersLink,
+    },
+  ]);
+});
+
+const fourHandsUrl = "https://www.imdb.com/title/tt39368345/";
+const fourHandsLink = "https://www.notion.so/four-hands";
+const fourHands: ImdbTitle = {
+  id: "tt39368345",
+  title: "Four Hands, Two Sonatas",
+  rating: 7.8,
+  genres: ["Drama", "Music", "Romance"],
+  titleType: "tvSeries",
+  year: 2026,
+  endYear: null,
+  countries: ["KR"],
+  seasons: 1,
+  episodes: 8,
+};
+
+it("adds an ongoing Korean series with an open year, Series, and Korean tags", async () => {
+  const { app, list } = processor({ tt39368345: fourHands }, { tt39368345: fourHandsLink });
+
+  expect(
+    (await postEnqueue(app, { url: fourHandsUrl, secret } satisfies EnqueueRequest)).status,
+  ).toBe(200);
+  expect((await postSweep(app)).status).toBe(200);
+
+  expect(list.entries).toEqual([
+    {
+      imdbId: "tt39368345",
+      title: "Four Hands, Two Sonatas",
+      rating: 7.8,
+      tags: ["Drama", "Music", "Romance", "Series", "Korean"],
+      notes: "2026–, 1 season, 8 episodes",
+      body: fourHandsUrl,
+      link: fourHandsLink,
     },
   ]);
 });
@@ -360,6 +411,9 @@ it("processes queued works one at a time", async () => {
     rating: 9.2,
     genres: ["Crime", "Drama"],
     titleType: "movie",
+    year: 1972,
+    endYear: null,
+    countries: ["US"],
     seasons: null,
     episodes: null,
   };
@@ -766,8 +820,8 @@ it("finishes a retry after a create as a skip and does not add the work twice", 
       imdbId: "tt0111161",
       title: "The Shawshank Redemption",
       rating: 9.3,
-      tags: ["Drama", "Crime"],
-      notes: "",
+      tags: ["Drama", "Crime", "Movie"],
+      notes: "1994",
       body: shawshankUrl,
       link: shawshankLink,
     },
@@ -799,8 +853,8 @@ it("finishes a retry after a series create as a skip and does not add the work t
       imdbId: "tt0944947",
       title: "Game of Thrones",
       rating: 9.2,
-      tags: ["Drama", "Fantasy"],
-      notes: "8 seasons, 74 episodes",
+      tags: ["Drama", "Fantasy", "Series"],
+      notes: "2011–2019, 8 seasons, 74 episodes",
       body: thronesUrl,
       link: thronesLink,
     },
@@ -824,6 +878,9 @@ const ozymandias: ImdbTitle = {
   rating: 10,
   genres: ["Crime", "Drama", "Thriller"],
   titleType: "tvEpisode",
+  year: null,
+  endYear: null,
+  countries: [],
   seasons: null,
   episodes: null,
 };
@@ -834,6 +891,9 @@ const charlieBrown: ImdbTitle = {
   rating: 8.3,
   genres: ["Animation", "Comedy", "Family"],
   titleType: "tvSpecial",
+  year: null,
+  endYear: null,
+  countries: [],
   seasons: null,
   episodes: null,
 };
@@ -844,6 +904,9 @@ const piper: ImdbTitle = {
   rating: 8.3,
   genres: ["Animation", "Short", "Family"],
   titleType: "short",
+  year: null,
+  endYear: null,
+  countries: [],
   seasons: null,
   episodes: null,
 };
@@ -854,6 +917,9 @@ const lemonade: ImdbTitle = {
   rating: 7.8,
   genres: ["Music"],
   titleType: "video",
+  year: null,
+  endYear: null,
+  countries: [],
   seasons: null,
   episodes: null,
 };
