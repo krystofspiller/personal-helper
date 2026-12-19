@@ -4,5 +4,11 @@
       "VERCEL_EXPERIMENTAL_BACKENDS": "1"
     }
   },
+  "crons": [
+    {
+      "path": "/sweep",
+      "schedule": "0 8 * * *"
+    }
+  ],
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile --filter @personal-helper/processor..."
 }

@@ -6,19 +6,83 @@ const secret = "shared-secret";
 const shawshank = "https://www.imdb.com/title/tt0111161/";
 
 function memoryQueue() {
-  const urls: Array<string> = [];
+  const items: Array<{ id: number; url: string }> = [];
+  let nextId = 1;
+  let processing = false;
   return {
     async add(url: string) {
-      urls.push(url);
+      items.push({ id: nextId, url });
+      nextId += 1;
     },
     async waiting() {
-      return urls;
+      return items.map((item) => item.url);
+    },
+    async pending() {
+      return items.map((item) => ({ id: item.id, url: item.url }));
+    },
+    async remove(id: number) {
+      const index = items.findIndex((item) => item.id === id);
+      if (index >= 0) {
+        items.splice(index, 1);
+      }
+    },
+    async recordAdd() {
+      return undefined;
+    },
+    async recordSkip() {
+      return undefined;
+    },
+    async recordNoteCorrection() {
+      return undefined;
+    },
+    async recordNotAWork() {
+      return undefined;
+    },
+    async auditLog() {
+      return [];
+    },
+    async tryExclusive(work: () => Promise<void>) {
+      if (processing) {
+        return false;
+      }
+      processing = true;
+      try {
+        await work();
+        return true;
+      } finally {
+        processing = false;
+      }
     },
   };
 }
 
 function processor() {
-  return createApp({ queue: memoryQueue(), secret });
+  return createApp({
+    queue: memoryQueue(),
+    secret,
+    // Processing starts after accept. A failed read leaves the page waiting.
+    imdb: {
+      async title() {
+        throw new Error("IMDb was called");
+      },
+    },
+    watchList: {
+      async findByImdbId() {
+        throw new Error("watch list was called");
+      },
+      async add() {
+        throw new Error("watch list was called");
+      },
+      async updateNotes() {
+        throw new Error("watch list was called");
+      },
+    },
+    reviewPage: {
+      async append() {
+        throw new Error("review page was called");
+      },
+    },
+  });
 }
 
 function basic(password: string) {
@@ -50,7 +114,7 @@ it("accepts an IMDb title URL with the shared secret and shows it still waiting 
   const html = await log.text();
 
   expect(log.status).toBe(200);
-  expect(html).toContain("<title>Queue</title>");
+  expect(html).toContain("<title>Log</title>");
   expect(html).toContain("Still waiting");
   expect(html).toContain(shawshank);
 });
