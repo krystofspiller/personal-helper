@@ -179,7 +179,7 @@ jobs:
       - name: Create PR
         if: steps.updates.outputs.updated == 'true'
         # Handles idempotent branch force-updates and PR updates cleanly.
-        uses: peter-evans/create-pull-request@v8.1.3 # zizmor: ignore[superfluous-actions]
+        uses: peter-evans/create-pull-request@v8.1.4 # zizmor: ignore[superfluous-actions]
         with:
           commit-message: "chore: auto-update pinned CI tools"
           title: "chore: auto-update pinned CI tools"
