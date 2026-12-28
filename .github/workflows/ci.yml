@@ -22,7 +22,7 @@ jobs:
       contents: read # Required to checkout repository
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.24.0
+        uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
